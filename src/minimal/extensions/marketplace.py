@@ -148,6 +148,18 @@ class Entry:
         return self.release.listing
 
 
+@dataclass(frozen=True)
+class Orphan:
+    """An installed copy its marketplace no longer offers: a lock entry from that marketplace, no item at its HEAD."""
+
+    scope: str
+    category: str
+    name: str
+    path: Path
+    url: str
+    """The marketplace of the lock entry."""
+
+
 def marketplace_url() -> str:
     """The marketplace repository: ``$MINIMAL_MARKETPLACE``, else :data:`DEFAULT_URL`."""
     return os.environ.get("MINIMAL_MARKETPLACE") or DEFAULT_URL
@@ -366,7 +378,7 @@ def sync(url: str | None = None) -> Path:
         RuntimeError: if git fails and there is no cached copy.
     """
     url = url or marketplace_url()
-    target = CACHE_ROOT / hashlib.sha1(url.encode()).hexdigest()[:12]
+    target = _clone_dir(url)
     if (target / ".git").is_dir():
         try:
             _git("pull", "--ff-only", "--quiet", cwd=target)
@@ -391,6 +403,11 @@ def sync(url: str | None = None) -> Path:
     shutil.rmtree(target, ignore_errors=True)
     fresh.rename(target)
     return target
+
+
+def _clone_dir(url: str) -> Path:
+    """Where :func:`sync` keeps the cached clone of marketplace ``url``."""
+    return CACHE_ROOT / hashlib.sha1(url.encode()).hexdigest()[:12]
 
 
 def _entries(root: Path, category: str) -> tuple[list[Path], list[Path]]:
@@ -985,6 +1002,29 @@ def installed(cwd: str) -> list[tuple[str, str, Path]]:
             _target_dir(scope, cwd, category), category
         )[0]
     ]
+
+
+def orphans(cwd: str, url: str | None = None) -> list[Orphan]:
+    """Installed copies (global, then ``cwd``'s project) whose lock entry names a marketplace that no longer has the item.
+
+    Checked against each marketplace's cached clone as it is, without syncing it (call :func:`sync` first for
+    an up-to-date answer); a marketplace with no cached clone is not judged. Only ``url``'s if given.
+    Copies without a lock entry are never orphans.
+    """
+    found = []
+    locks: dict[str, dict[str, dict]] = {}
+    for scope, category, path in installed(cwd):
+        if scope not in locks:
+            locks[scope] = _read_lock(scope, cwd)
+        lock = locks[scope]
+        entry = lock.get(lock_id(category, path.stem))
+        origin = entry.get("marketplace") if entry else None
+        if not isinstance(origin, str) or (url is not None and origin != url):
+            continue
+        clone = _clone_dir(origin)
+        if (clone / ".git").is_dir() and not _find(clone, path.stem, category):
+            found.append(Orphan(scope, category, path.stem, path, origin))
+    return found
 
 
 def publish(
