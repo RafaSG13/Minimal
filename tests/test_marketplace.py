@@ -297,6 +297,37 @@ class MarketplaceTest(unittest.TestCase):
         _, out = self.run_ext({"Marketplace": None})
         self.assertIn("Cancelled.", out)
 
+    def test_items_the_marketplace_no_longer_offers_are_listed_and_removable(self):
+        url = str(self.bare)
+        self.push_file("tools/old.py", item("Soon gone."))
+        old = marketplace.install("old", "project", str(self.tmp))[0]
+        marketplace.install("hello")
+        by_hand = self.global_dir / "tools" / "manual.py"  # no lock entry: never an orphan
+        by_hand.parent.mkdir(parents=True)
+        by_hand.write_text(item("By hand."))
+        git("rm", "--quiet", "tools/old.py", cwd=self.work)
+        git("commit", "--quiet", "-m", "retire old", cwd=self.work)
+        git("push", "--quiet", "origin", "main", cwd=self.work)
+
+        ui, out = self.run_ext({"Marketplace": url, "Category": "\x00orphans", "No longer offered": ["project:tools/old"]})
+        categories = dict(next(opts for title, opts in ui.asked if title.startswith("Category")))
+        self.assertEqual(categories["\x00orphans"], f"No longer offered by {url} (1 installed)")
+        [(value, label, checked)] = next(opts for title, opts in ui.asked if title.startswith("No longer offered"))
+        self.assertEqual((value, checked), ("project:tools/old", True))
+        self.assertIn(f"no longer offered by {url}", label)
+        self.assertIn("No changes.", out)
+
+        _, out = self.run_ext({}, "/ext list")
+        lines = {line.split()[2]: line for line in out.splitlines() if line.startswith(("global", "project"))}
+        self.assertTrue(lines["old"].endswith(f"no longer offered by {url}"), lines)
+        self.assertNotIn("no longer offered", lines["hello"] + lines["manual"])
+
+        _, out = self.run_ext({"Marketplace": url, "Category": "\x00orphans", "No longer offered": []})
+        self.assertIn(f"Removed {old}", out)
+        self.assertFalse(old.exists())
+        self.assertNotIn("tools/old", marketplace.read_lock(loader.project_extensions_dir(str(self.tmp)) / ".lock.json"))
+        self.assertTrue((self.global_dir / "hello.py").exists() and by_hand.exists())
+
     def test_picker_labels_and_skips_an_extension_for_another_api(self):
         self.push_file("extensions/future.py", HELLO.replace('__api__ = "2"', '__api__ = "9"'))
         ui, out = self.run_ext(

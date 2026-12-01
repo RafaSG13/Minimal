@@ -524,7 +524,8 @@ EXT_USAGE = f"/ext [list|search <query> [category]|publish <path> [name]|{ext_se
 
 _ADD = "\x00add"
 _REMOVE = "\x00remove"
-"""Marketplace-picker option values that cannot be URLs."""
+_ORPHANS = "\x00orphans"
+"""Marketplace- and category-picker option values that cannot be URLs or categories."""
 
 
 def _ext_relations(path: Path) -> str:
@@ -549,9 +550,14 @@ def _ext(args: str, ctx: Context) -> None:
         _ext_picker(app)
     elif words == ["list"]:
         rows = marketplace.installed(app.cwd)
+        gone = {o.path: o.url for o in marketplace.orphans(app.cwd)}
         for where, category, path in rows:
-            disabled = "disabled" if loader.ext_id(path) in app.settings.disabled else ""
-            print(f"{where:<8} {category:<10} {path.stem:<20} {path} {disabled} {_ext_relations(path)}".rstrip())
+            notes = [
+                "disabled" if loader.ext_id(path) in app.settings.disabled else "",
+                f"no longer offered by {marketplace.label(gone[path])}" if path in gone else "",
+                _ext_relations(path),
+            ]
+            print(f"{where:<8} {category:<10} {path.stem:<20} {path} {' '.join(n for n in notes if n)}".rstrip())
         if not rows:
             print("(none)")
         for problem in app.extension_problems:
@@ -644,14 +650,19 @@ def _ext_picker(app: App) -> None:
     by_category: dict[str, list[marketplace.Entry]] = {}
     for entry in marketplace.catalog(url, app.cwd):
         by_category.setdefault(entry.listing.category, []).append(entry)
-    if not by_category:
+    gone = marketplace.orphans(app.cwd, url)  # catalog() has just synced url's clone
+    if not by_category and not gone:
         print(f"No extensions in {url}.")
         return
-    category = app.frontend.choose(
-        f"Category · {url}", [(c, _category_label(c, entries)) for c, entries in by_category.items()]
-    )
+    options = [(c, _category_label(c, entries)) for c, entries in by_category.items()]
+    if gone:
+        options.append((_ORPHANS, f"No longer offered by {marketplace.label(url)} ({len(gone)} installed)"))
+    category = app.frontend.choose(f"Category · {url}", options)
     if category is None:
         print("Cancelled.")
+        return
+    if category == _ORPHANS:
+        _remove_orphans(app, url, gone)
         return
     entries = by_category[category]
     ticked = app.frontend.choose_many(
@@ -724,6 +735,26 @@ def _ext_picker(app: App) -> None:
     for e in to_remove:
         for s in e.installed:
             print(f"Removed {marketplace.uninstall(e.listing.name, s, app.cwd, category)}")
+    print(app.reload_summary())
+
+
+def _remove_orphans(app: App, url: str, gone: list[marketplace.Orphan]) -> None:
+    """Tick installed items that ``url`` no longer offers: they start ticked, and unticking removes them."""
+    keys = {f"{o.scope}:{marketplace.lock_id(o.category, o.name)}": o for o in gone}
+    ticked = app.frontend.choose_many(
+        f"No longer offered · {url}",
+        [(key, f"{key.partition(':')[2]} · installed ({o.scope}) · no longer offered by {marketplace.label(url)}", True)
+         for key, o in keys.items()],
+    )
+    if ticked is None:
+        print("Cancelled.")
+        return
+    to_remove = [o for key, o in keys.items() if key not in ticked]
+    if not to_remove:
+        print("No changes.")
+        return
+    for o in to_remove:
+        print(f"Removed {marketplace.uninstall(o.name, o.scope, app.cwd, o.category)}")
     print(app.reload_summary())
 
 

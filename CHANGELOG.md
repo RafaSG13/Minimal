@@ -9,6 +9,10 @@
 
 ### Added
 
+- `/ext` shows installed items their marketplace no longer offers: `/ext list` marks a copy whose `.lock.json` entry
+  names a marketplace that no longer has it as `no longer offered by <marketplace>` (checked against the cached clone,
+  updated whenever `/ext` opens that marketplace), and the `/ext` picker lists such items in a "No longer offered"
+  group, ticked, so unticking removes them. Copies without a lock entry are not affected.
 - `minimal.set_command_wrapper(fn)` (API 2.5): `fn(argv, ctx) -> argv` rewrites the argv of every `bash` call, the seam
   for a sandbox extension. Minimal still scrubs the environment, applies the timeout and kills the process group; a
   wrapper that raises fails the call with `command wrapper failed: ...` and nothing runs unwrapped. One wrapper at a
