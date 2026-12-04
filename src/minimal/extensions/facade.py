@@ -162,7 +162,8 @@ class ProviderErrorEvent(TypedDict):
 
     Return ``{"retry_after": seconds}`` to send it again after a wait, or ``{"provider": name,
     "model": name}`` (``model`` optional) to send it again to another provider. Use ``attempt`` to
-    give up: return ``None`` and the error propagates.
+    give up. Return ``None`` to leave it to the default: a transient error is retried up to
+    ``retry.max_attempts`` times, any other error propagates.
     """
 
     ctx: Any

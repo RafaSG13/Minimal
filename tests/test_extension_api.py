@@ -3,12 +3,15 @@ import io
 import json
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from minimal import API_VERSION, config
-from minimal.core import session as session_mod
+from minimal.core import agent, session as session_mod
 from minimal.core.app import App
 from minimal.core.session import Session
 from minimal.extensions import loader
@@ -680,6 +683,104 @@ class ExtensionApiTest(unittest.TestCase):
             self.app.run_turn("hi")
         self.assertIn("Error: interrupted by the user", err.getvalue())
         self.assertEqual(self.app.provider.stream.call_count, 1)
+
+
+class StatusError(Exception):
+    """An SDK error with an HTTP status and response headers."""
+
+    def __init__(self, status_code, retry_after=None):
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+        self.response = SimpleNamespace(headers={} if retry_after is None else {"retry-after": retry_after})
+
+
+class DefaultRetryTest(ExtensionApiTest):
+    """With no ``provider_error`` verdict, a transient error is retried up to ``retry.max_attempts`` times."""
+
+    def setting(self, value):
+        """Write ``value`` as the global settings and reload them."""
+        config.SETTINGS_FILE.write_text(json.dumps(value))
+        return self.app.reload_extensions()[1]
+
+    def turn(self, text="hi"):
+        """Run a turn; return what it wrote to stderr."""
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.app.run_turn(text)
+        return err.getvalue()
+
+    def test_a_transient_error_is_retried_by_default_and_the_turn_completes(self):
+        self.app.provider = self.failing(StatusError(429, "0"), StatusError(429, "0"), text_reply("ok"))
+        self.turn()
+        self.assertEqual(self.app.provider.stream.call_count, 3)
+        self.assertEqual(self.app.messages[-1]["content"], [{"type": "text", "text": "ok"}])
+
+    def test_max_attempts_zero_surfaces_the_first_error(self):
+        self.assertEqual(self.setting({"retry": {"max_attempts": 0}}), [])
+        self.app.provider = self.failing(StatusError(429, "0"), text_reply("never"))
+        err = self.turn()
+        self.assertEqual(self.app.provider.stream.call_count, 1)
+        self.assertIn("Error: HTTP 429", err)
+
+    def test_the_default_gives_up_after_max_attempts(self):
+        self.assertEqual(self.setting({"retry": {"max_attempts": 1}}), [])
+        self.app.provider = self.failing(StatusError(503, "0"), StatusError(503, "0"), text_reply("never"))
+        err = self.turn()
+        self.assertEqual(self.app.provider.stream.call_count, 2)
+        self.assertIn("Error: HTTP 503", err)
+
+    def test_an_error_that_is_not_transient_is_not_retried(self):
+        self.app.provider = self.failing(StatusError(400), text_reply("never"))
+        err = self.turn()
+        self.assertEqual(self.app.provider.stream.call_count, 1)
+        self.assertIn("Error: HTTP 400", err)
+
+    def test_a_handler_verdict_wins_over_the_default(self):
+        self.app.reload_extensions()
+        other = ScriptedProvider([text_reply("from other")])
+        self.app.registry.register_provider("other", lambda: other, "m1")
+        self.app.registry.on("provider_error", lambda event: {"provider": "other"})
+        self.app.provider_name, self.app.model = "fake", "m"
+        self.app.provider = fake = self.failing(StatusError(503), text_reply("never"))
+        start = time.monotonic()
+        self.turn()
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(fake.stream.call_count, 1)
+        self.assertEqual(self.app.messages[-1]["content"], [{"type": "text", "text": "from other"}])
+
+    def test_esc_interrupts_the_wait_and_the_progress_line_shows_it(self):
+        self.app.provider = self.failing(StatusError(503), text_reply("never"))
+        timer = threading.Timer(0.3, self.app.cancelled.set)
+        with mock.patch.object(self.app.frontend, "progress") as shown:
+            timer.start()
+            start = time.monotonic()
+            err = self.turn()
+            elapsed = time.monotonic() - start
+        timer.join()
+        self.assertLess(elapsed, 1.5)
+        self.assertEqual(self.app.provider.stream.call_count, 1)
+        self.assertIn("interrupted by the user", err)
+        self.assertTrue(any("retry 1/3 in 2s" in str(call.args[0]) for call in shown.call_args_list))
+
+    def test_complete_retries_a_transient_error(self):
+        self.app.provider = self.failing(StatusError(429, "0"), text_reply("ok"))
+        reply = self.app.context.complete([{"role": "user", "content": "x"}], tools=False)
+        self.assertEqual(reply.content, [{"type": "text", "text": "ok"}])
+        self.assertEqual(self.app.provider.stream.call_count, 2)
+
+    def test_retry_delay_backs_off_from_2s_and_honours_retry_after_up_to_60s(self):
+        self.assertEqual([agent._retry_delay(StatusError(503), n) for n in (1, 2, 3, 6)], [2.0, 4.0, 8.0, 60.0])
+        self.assertEqual(agent._retry_delay(StatusError(429, "30"), 1), 30.0)
+        self.assertEqual(agent._retry_delay(StatusError(429, "120"), 1), 60.0)
+        self.assertEqual(agent._retry_delay(StatusError(429, "soon"), 1), 2.0)
+
+    def test_the_setting_is_validated_and_zero_is_kept(self):
+        self.assertEqual(config.Settings().retry_max_attempts, 3)
+        [error] = self.setting({"retry": {"max_attempts": -1}})
+        self.assertIn("retry.max_attempts must be a non-negative integer", error)
+        self.assertEqual(self.app.settings.retry_max_attempts, 3)
+        self.assertEqual(self.setting({"retry": {"max_attempts": 0}}), [])
+        self.assertEqual(self.app.settings.retry_max_attempts, 0)
 
 
 class CommandWrapperTest(ExtensionApiTest):

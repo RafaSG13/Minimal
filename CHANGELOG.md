@@ -9,6 +9,12 @@
 
 ### Added
 
+- A model request that fails with a transient error (HTTP 408, 429, 500, 502, 503, 504, 529, an overload, a dropped
+  connection or a timeout) is retried by default when no `provider_error` handler decides: up to `retry.max_attempts`
+  times (default 3, `0` turns it off), after the `Retry-After` of the response or 2, 4, 8… s (at most 60), with the wait
+  shown next to the working indicator and Esc stopping it. `ctx.complete` retries the same way. A handler verdict still
+  wins.
+
 - `/ext` shows installed items their marketplace no longer offers: `/ext list` marks a copy whose `.lock.json` entry
   names a marketplace that no longer has it as `no longer offered by <marketplace>` (checked against the cached clone,
   updated whenever `/ext` opens that marketplace), and the `/ext` picker lists such items in a "No longer offered"

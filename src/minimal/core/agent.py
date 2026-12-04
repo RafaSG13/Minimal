@@ -5,7 +5,8 @@ One call to :func:`run_agent` handles one user turn:
 1. Fire ``before_request`` (its handlers may replace the messages, system prompt or
    tools sent, for that request only) and stream a reply from the provider, offering
    every registered tool. If the request fails, ``provider_error`` handlers may retry
-   it, after a delay or with another provider; otherwise the error propagates.
+   it, after a delay or with another provider; otherwise a transient error is retried
+   up to ``max_retries`` times, and any other error propagates.
 2. Append the reply to ``messages`` as an ``assistant`` message and fire ``after_response``.
 3. If the reply contains no tool calls, fire ``turn_end`` and return it.
 4. Otherwise run each call (see :func:`execute_tool_call`), append the results
@@ -31,6 +32,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import math
 import sys
 import threading
 import time
@@ -38,7 +40,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from minimal.core.agents import current_call
-from minimal.config import DEFAULT_MAX_PARALLEL, DEFAULT_MAX_TURNS
+from minimal.config import DEFAULT_MAX_PARALLEL, DEFAULT_MAX_TURNS, DEFAULT_RETRY_ATTEMPTS
 from minimal.extensions.registry import Registry, Tool, TurnInterrupted
 from minimal.providers.base import Provider, Reply, result_text
 from minimal.tools.common import clip
@@ -54,6 +56,20 @@ TRUNCATED = (
 
 UNFINISHED = "the turn ended before this call finished: it did not run, or ran only in part."
 """Error of a tool call left pending when the turn failed or was interrupted (the model sees ``"Error: " + UNFINISHED``)."""
+
+TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
+"""HTTP statuses the loop retries by default: timeouts, rate limits and server overloads."""
+
+TRANSIENT_ERRORS = frozenset(
+    {"APIConnectionError", "APITimeoutError", "RemoteProtocolError", "ReadTimeout", "ConnectTimeout", "ReadError", "ConnectError"}
+)
+"""Class names of the SDK and httpx exceptions for a dropped connection or a timeout."""
+
+RETRY_FIRST_DELAY = 2.0
+"""Seconds before the first default retry; each next one waits twice as long."""
+
+RETRY_MAX_DELAY = 60.0
+"""The longest wait of a default retry, ``Retry-After`` included."""
 
 Confirm = Callable[[dict], bool]
 """Asks whether a ``tool_use`` call may run."""
@@ -96,6 +112,7 @@ def run_agent(
     nested: bool = False,
     max_turns: int = DEFAULT_MAX_TURNS,
     max_parallel: int = DEFAULT_MAX_PARALLEL,
+    max_retries: int = DEFAULT_RETRY_ATTEMPTS,
     options: Mapping[str, Any] | None = None,
     switch_provider: Callable[[str, str | None], tuple[Provider, str]] | None = None,
     agent_id: str = "main",
@@ -181,7 +198,8 @@ def run_agent(
             except Exception as e:
                 attempt += 1
                 retry = _provider_error(
-                    e, attempt, registry, ctx, provider, model, nested, switch_provider, cancelled, who
+                    e, attempt, registry, ctx, provider, model, nested, switch_provider, cancelled, who,
+                    max_retries=max_retries,
                 )
                 if retry is None:
                     raise
@@ -572,6 +590,54 @@ def _is_delay(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
 
 
+def _transient(error: Exception) -> bool:
+    """Whether ``error`` is a rate limit, an overload, a dropped connection or a timeout, worth retrying as it is."""
+    for name in ("status_code", "code"):
+        status = getattr(error, name, None)
+        if isinstance(status, int) and not isinstance(status, bool):
+            if status in TRANSIENT_STATUSES:
+                return True
+            break
+    return (
+        isinstance(error, (ConnectionError, TimeoutError))
+        or type(error).__name__ in TRANSIENT_ERRORS
+        or "overloaded" in str(error).lower()
+    )
+
+
+def _retry_delay(error: Exception, attempt: int) -> float:
+    """Seconds to wait before retry number ``attempt``: the ``Retry-After`` of the response if it gives seconds, else 2, 4, 8…; at most 60."""
+    delay = -1.0
+    headers = getattr(getattr(error, "response", None), "headers", None)
+    if headers is not None:
+        try:
+            delay = float(headers.get("retry-after"))
+        except (TypeError, ValueError):
+            pass
+    if not delay >= 0:
+        delay = RETRY_FIRST_DELAY * 2 ** (attempt - 1)
+    return min(RETRY_MAX_DELAY, delay)
+
+
+def _wait_to_retry(seconds: float, label: str, ctx: Any, cancelled: threading.Event | None) -> None:
+    """Wait ``seconds``, showing ``label`` and the time left through ``ctx.progress``.
+
+    Raises:
+        TurnInterrupted: if ``cancelled`` is set while waiting.
+    """
+    end = time.monotonic() + seconds
+    try:
+        while (left := end - time.monotonic()) > 0:
+            ctx.progress(f"{label} in {math.ceil(left)}s")
+            step = min(1.0, left)
+            if cancelled is None:
+                time.sleep(step)
+            elif cancelled.wait(step):
+                raise TurnInterrupted("interrupted by the user")
+    finally:
+        ctx.progress(None)
+
+
 def _provider_error(
     error: Exception,
     attempt: int,
@@ -583,12 +649,17 @@ def _provider_error(
     switch_provider: Callable[[str, str | None], tuple[Provider, str]] | None,
     cancelled: threading.Event | None,
     who: dict[str, Any],
+    *,
+    max_retries: int,
 ) -> tuple[Provider, str] | None:
     """Ask the ``provider_error`` handlers what to do about a failed request; return the provider and model to retry with.
 
     The first result with ``retry_after`` (seconds, ``>= 0``) or ``provider`` (a name, with an optional
-    ``model``) decides: switch provider if asked, wait, then retry. ``None`` if no handler retries
-    (or one asks for another provider and there is no ``switch_provider``): the caller re-raises.
+    ``model``) decides: switch provider if asked, wait, then retry. With no such result the request is retried
+    on the same provider and model if the error is transient and ``attempt <= max_retries``, after the
+    ``Retry-After`` of the response or 2, 4, 8… s (at most 60), with a progress line through ``ctx.progress``.
+    ``None`` if nothing retries (or a handler asks for another provider and there is no ``switch_provider``):
+    the caller re-raises.
 
     Raises:
         ValueError: if switching provider fails (chained to ``error``).
@@ -612,7 +683,11 @@ def _provider_error(
         None,
     )
     if verdict is None:
-        return None
+        if attempt > max_retries or not _transient(error):
+            return None
+        label = f"{provider.name}: {type(error).__name__}, retry {attempt}/{max_retries}"
+        _wait_to_retry(_retry_delay(error, attempt), label, ctx, cancelled)
+        return provider, model
     if isinstance(verdict.get("provider"), str):
         if switch_provider is None:
             return None

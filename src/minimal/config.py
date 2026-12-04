@@ -76,6 +76,9 @@ DEFAULT_MAX_TURNS = 50
 DEFAULT_MAX_PARALLEL = 4
 """Read-only tool calls of one reply run at once when ``tools.max_parallel`` is unset."""
 
+DEFAULT_RETRY_ATTEMPTS = 3
+"""Retries of a transient provider error when ``retry.max_attempts`` is unset."""
+
 DEFAULT_GIT_REFRESH = 3.0
 """Seconds between the shared git status polls when ``git.refresh`` is unset."""
 
@@ -202,6 +205,7 @@ _TYPES = {
     "reasoning_effort": (lambda v: v in REASONING_EFFORTS, "one of " + ", ".join(REASONING_EFFORTS)),
     "agent.max_turns": (_is_positive_int, "a positive integer"),
     "tools.max_parallel": (_is_positive_int, "a positive integer"),
+    "retry.max_attempts": (_is_non_negative_int, "a non-negative integer"),
     "context_window": (_is_positive_int, "a positive integer"),
     "git.refresh": (lambda v: _is_non_negative_number(v) and v > 0, "a positive number of seconds"),
     "max_tokens": (
@@ -226,7 +230,7 @@ _TYPES = {
 """Every setting as a dotted key: ``(type check, type name for errors)``."""
 _TYPES.update(_UI_TYPES)
 
-_GROUPS = ("prompt", "permissions", "extensions", "agent", "tools", "ui", "git")
+_GROUPS = ("prompt", "permissions", "extensions", "agent", "tools", "retry", "ui", "git")
 """Top-level keys holding an object of settings."""
 
 
@@ -386,6 +390,13 @@ class Settings:
     def max_parallel(self) -> int:
         """The ``tools.max_parallel`` setting: most read-only tool calls run at once; :data:`DEFAULT_MAX_PARALLEL` if unset."""
         return self.scalar("tools.max_parallel")[0] or DEFAULT_MAX_PARALLEL
+
+    @property
+    def retry_max_attempts(self) -> int:
+        """The ``retry.max_attempts`` setting: how often a transient provider error is retried when no ``provider_error``
+        handler decides; :data:`DEFAULT_RETRY_ATTEMPTS` if unset, ``0`` turns the default retry off."""
+        value = self.scalar("retry.max_attempts")[0]
+        return DEFAULT_RETRY_ATTEMPTS if value is None else value
 
     @property
     def context_window(self) -> int | None:
