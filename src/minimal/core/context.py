@@ -564,7 +564,8 @@ class Context:
     ) -> Reply:
         """One model request with the current provider and model; no tools are run.
 
-        A failed request goes to the ``provider_error`` handlers, which may retry it as for a turn. The request counts
+        A failed request goes to the ``provider_error`` handlers, which may retry it as for a turn, and a transient
+        error is retried as a turn does (``retry.max_attempts``). The request counts
         in :attr:`usage`, and (API 2.4) fires ``after_response`` with ``source`` ``"complete"``: the reply is not
         added to any history, so a handler that reads ``ctx.messages`` there should skip it.
 
@@ -610,7 +611,8 @@ class Context:
             except Exception as e:
                 attempt += 1
                 retry = agent._provider_error(
-                    e, attempt, app.registry, self, provider, model_name, self._run is not None, switch, flag, who
+                    e, attempt, app.registry, self, provider, model_name, self._run is not None, switch, flag, who,
+                    max_retries=app.settings.retry_max_attempts,
                 )
                 if retry is None:
                     raise

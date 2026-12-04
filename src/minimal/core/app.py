@@ -1290,6 +1290,7 @@ class App:
                 gate=self.mode_block_reason,
                 max_turns=self.settings.max_turns,
                 max_parallel=self.settings.max_parallel,
+                max_retries=self.settings.retry_max_attempts,
                 options=self.request_options(),
                 switch_provider=self.fallback_provider,
             )
@@ -1425,6 +1426,7 @@ class App:
                 nested=True,
                 max_turns=self.settings.max_turns if max_turns is None else max_turns,
                 max_parallel=self.settings.max_parallel,
+                max_retries=self.settings.retry_max_attempts,
                 options=self.request_options(llm_name, llm_model, effort),
                 switch_provider=switch,
                 agent_id=run.id,
