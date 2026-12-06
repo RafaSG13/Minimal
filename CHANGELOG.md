@@ -9,6 +9,10 @@
 
 ### Added
 
+- `/help [filter]` lists the key bindings after the commands (the `ctx.keybindings()` list: remapped keys as bound,
+  unbound ones left out, extension bindings tagged with their extension). The optional text keeps the commands and keys
+  whose name, key or description contains it, ignoring case; `/help sidebar` shows `ctrl+b`.
+
 - A model request that fails with a transient error (HTTP 408, 429, 500, 502, 503, 504, 529, an overload, a dropped
   connection or a timeout) is retried by default when no `provider_error` handler decides: up to `retry.max_attempts`
   times (default 3, `0` turns it off), after the `Retry-After` of the response or 2, 4, 8… s (at most 60), with the wait

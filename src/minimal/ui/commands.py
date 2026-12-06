@@ -46,8 +46,31 @@ def _app(ctx: Context) -> App:
 
 
 def _help(args: str, ctx: Context) -> None:
-    for name, cmd in _app(ctx).commands().items():
-        print(f"  /{name:<10} {cmd.description}")
+    """Print the commands, then the key bindings, optionally filtered.
+
+    ``args`` is a case-insensitive substring tested against a command's ``/name`` and description and a key
+    binding's key, action and description.
+    """
+    needle = args.lower()
+
+    def hit(*fields: str) -> bool:
+        return any(needle in field.lower() for field in fields)
+
+    commands = [
+        f"  /{name:<10} {cmd.description}"
+        for name, cmd in _app(ctx).commands().items()
+        if hit(f"/{name}", cmd.description)
+    ]
+    keys = [
+        f"  {k.key:<14} {k.description}" + ("" if k.source == "built-in" else f"  [{k.source}]")
+        for k in ctx.keybindings()
+        if hit(k.key, k.action, k.description)
+    ]
+    sections = [["Commands:", *commands]] * bool(commands) + [["Keys:", *keys]] * bool(keys)
+    if not sections:
+        print(f"Nothing matches {args!r}; /help without text lists everything.")
+        return
+    print("\n\n".join("\n".join(section) for section in sections))
 
 
 def _new(args: str, ctx: Context) -> None:
@@ -874,7 +897,7 @@ def register_builtin_commands(registry: Registry) -> None:
     """Register the built-in slash commands into ``registry`` (:attr:`~minimal.extensions.registry.Registry.builtin_commands`)."""
     ext = f"pick extensions to install, update or remove; {EXT_USAGE}"
     for name, run, description, terminal in (
-        ("help", _help, "show the commands", False),
+        ("help", _help, "show the commands and key bindings, or those matching a text: /help [filter]", False),
         ("new", _new, "start a new session", False),
         ("sessions", _sessions, "list this project's saved sessions: /sessions [--all]", False),
         ("resume", _resume, "resume a saved session of this project: /resume [--all] [id]", False),
