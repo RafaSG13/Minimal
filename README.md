@@ -414,7 +414,6 @@ CI runs one Ubuntu job on every pull request and on `main` (Python 3.12: `ruff`,
 | `test_logo.py`        | The image-to-logo converter (skipped without Pillow)                                             |
 | `test_customisation.py` | Keybindings, areas and ordering, `ui.*` settings and `/ui` through the pilot, `__depends__`/`__conflicts__` loading |
 | `test_tui.py`         | The Textual UI through Textual's pilot: streaming turns, dialogs, `/theme`, widgets and panels, the untrusted notice |
-| `test_bundled_extensions.py` | Marketplace items through `App`: web search, subagent, compaction (also in the middle of a turn), retries, scope fence. Loads them from `../minimal-marketplace` or `$MARKETPLACE_CHECKOUT`; skipped without a checkout |
 
 ---
 
