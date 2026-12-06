@@ -184,8 +184,8 @@ class CompleteAndUsageTest(AgentTest):
         self.assertEqual((self.ctx.usage.requests, self.ctx.usage.input_tokens), (1, 5))
 
     def test_complete_without_a_retrying_handler_raises_the_error(self):
-        self.script(RuntimeError("overloaded"))
-        with self.assertRaisesRegex(RuntimeError, "overloaded"):
+        self.script(RuntimeError("boom"))
+        with self.assertRaisesRegex(RuntimeError, "boom"):
             self.ctx.complete_text("q")
         self.assertEqual(self.ctx.usage.requests, 0)
 

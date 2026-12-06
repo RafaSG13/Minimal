@@ -51,7 +51,8 @@ agent a tool starts with ``ctx.run_agent``) has an ``agent_id`` (``"main"`` for 
         Fired when a model request of a loop fails (``attempt`` counts the failures
         of that request, from 1). The first result with ``{"retry_after": seconds}``
         or ``{"provider": name, "model": name}`` decides: switch provider if asked,
-        wait, and send the request again. No such result: the error propagates.
+        wait, and send the request again. No such result: a transient error is retried on the same
+        provider and model up to ``retry.max_attempts`` times, any other error propagates.
         Text already streamed before the failure stays shown.
     ``agent_start``  ``{ctx, agent_id, parent_id, name, prompt}``
         Fired when an agent loop begins: the user's turn (``name`` ``"main"``, ``prompt`` the user's

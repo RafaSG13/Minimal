@@ -548,7 +548,7 @@ class RetrySettingsTest(ContextTest):
         app = self.make({"base_delay": 0, "statuses": [418]})
         self.run_failing(app, [HTTPError(418)])
         self.assertEqual(len(app.provider.requests), 2)
-        app = self.make({"base_delay": 0, "statuses": [418]})
+        app = self.make({"base_delay": 0, "statuses": [418]}, top={"retry": {"max_attempts": 0}})  # no default retry
         self.run_failing(app, [HTTPError(429)])
         self.assertEqual(len(app.provider.requests), 1)  # 429 is no longer on the list
 
@@ -562,7 +562,7 @@ class RetrySettingsTest(ContextTest):
         app = self.make({"base_delay": 0, "match": ["Try Later"]})
         self.run_failing(app, [RuntimeError("please try later")])
         self.assertEqual(len(app.provider.requests), 2)
-        app = self.make({"base_delay": 0, "match": []})
+        app = self.make({"base_delay": 0, "match": []}, top={"retry": {"max_attempts": 0}})  # no default retry
         self.run_failing(app, [RuntimeError("Overloaded")])
         self.assertEqual(len(app.provider.requests), 1)  # "overloaded" was only the default text
 
@@ -590,7 +590,10 @@ class RetrySettingsTest(ContextTest):
         self.assertEqual(len(app.provider.requests), 2)
 
     def test_fallback_message_is_a_setting(self):
-        app = self.make({"max_attempts": 0, "fallback": "fake", "fallback_message": "now on {fallback}!"})
+        app = self.make(
+            {"max_attempts": 0, "fallback": "fake", "fallback_message": "now on {fallback}!"},
+            top={"retry": {"max_attempts": 0}},  # no default retry either
+        )
         # The provider is already "fake": the verdict gives up, so the message is built only for a real switch.
         out = self.run_failing(app, [HTTPError(429)], replies=[])
         self.frontend.notify.assert_not_called()

@@ -296,6 +296,7 @@ def _trust(args: str, ctx: Context) -> None:
 
 _SCALARS = (
     "provider", "model", "theme", "max_tokens", "reasoning_effort", "agent.max_turns", "tools.max_parallel",
+    "retry.max_attempts",
     "prompt.base", "prompt.files",
 )  # fmt: skip
 """Settings where the highest layer wins; the others are concatenated, merged or global-only lists."""
