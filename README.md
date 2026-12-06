@@ -149,7 +149,7 @@ More providers come from extensions. The marketplace's `claude_subscription` add
 
 | Command                      | What it does                                                               |
 | ---------------------------- | -------------------------------------------------------------------------- |
-| `/help`                      | Show the commands, including those added by extensions                     |
+| `/help [filter]`             | Show the commands and key bindings (those matching the filter, if given)   |
 | `/new`, `/sessions [--all]`  | Start a new session, list this project's saved sessions (every project's with `--all`) |
 | `/resume [--all] [id]`       | Resume a saved session of this project: pick one of the latest (`--all`: of any project), or give an id |
 | `/title [text]`              | Show or set this session's title                                           |

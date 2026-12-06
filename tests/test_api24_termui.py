@@ -140,6 +140,54 @@ class BuiltinCommandsTest(CoreTest):
         self.core.reload_extensions()
         self.assertEqual(self.run_command("/help").strip(), "mine True")
 
+    def _marker_ext(self) -> None:
+        self.write_ext(
+            "marker",
+            """
+            def register(minimal):
+                minimal.register_keybinding("ctrl+o", lambda ctx: None, "Mark the spot")
+            """,
+        )
+        self.core.reload_extensions()
+
+    def test_help_lists_the_commands_then_the_key_bindings(self):
+        self._marker_ext()
+        out = self.run_command("/help")
+        lines = out.splitlines()
+        self.assertLess(lines.index("Commands:"), lines.index("Keys:"))
+        self.assertIn("  /model", out)
+        sidebar = next(i for i, line in enumerate(lines) if line.startswith("  ctrl+b"))
+        self.assertIn("show or hide the sidebars", lines[sidebar])
+        marker = next(i for i, line in enumerate(lines) if "ctrl+o" in line)
+        self.assertTrue("Mark the spot" in lines[marker] and "[marker]" in lines[marker])
+        self.assertLess(sidebar, marker)
+
+    def test_help_filter_matches_name_key_or_description_case_insensitively(self):
+        self._marker_ext()
+        out = self.run_command("/help SIDEBAR")
+        self.assertTrue(any(line.startswith("  ctrl+b") for line in out.splitlines()))
+        self.assertNotIn("/model", out)
+        out = self.run_command("/help ctrl+o")
+        self.assertIn("Mark the spot", out)
+        self.assertNotIn("Commands:", out)
+        out = self.run_command("/help /mod")
+        self.assertIn("/model", out)
+        self.assertNotIn("Keys:", out)
+
+    def test_help_shows_remapped_and_skips_unbound_keys(self):
+        self.write_settings({"ui": {"keys": {"toggle_sidebar": "ctrl+t", "cycle_mode": ""}}})
+        self.core.reload_extensions()
+        out = self.run_command("/help")
+        lines = out.splitlines()
+        self.assertTrue(any(line.startswith("  ctrl+t") for line in lines))
+        self.assertNotIn("ctrl+b", out)
+        self.assertFalse(any("go to the next mode" in line for line in lines))
+
+    def test_help_reports_a_filter_that_matches_nothing(self):
+        self.assertEqual(
+            self.run_command("/help zzz").strip(), "Nothing matches 'zzz'; /help without text lists everything."
+        )
+
 
 class ConsoleContextTest(CoreTest):
     """With no terminal UI the new ``ctx`` members have sane defaults."""

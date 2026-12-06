@@ -345,9 +345,10 @@ class ExtensionApiTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.app.run_command("/listing")
         lines = out.getvalue().splitlines()
-        self.assertIn("help=show the commands", lines)
+        desc = "show the commands and key bindings, or those matching a text: /help [filter]"
+        self.assertIn(f"help={desc}", lines)
         self.assertIn("listing=Show them.", lines)
-        self.assertEqual(self.app.context.commands()["help"], "show the commands")
+        self.assertEqual(self.app.context.commands()["help"], desc)
 
     def test_replaced_built_in_hands_over_without_recursing(self):
         self.extension(
