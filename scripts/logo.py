@@ -88,6 +88,7 @@ def extension_source(art: list[str], colors: dict[str, str], description: str) -
     return (
         f"{description!r}\n\n"
         '__version__ = "1.0"\n\n'
+        '__api__ = "2"\n\n'
         f"ART = [\n{rows}]\n\n"
         f"COLORS = {{\n{entries}}}\n\n\n"
         "def register(minimal):\n"
