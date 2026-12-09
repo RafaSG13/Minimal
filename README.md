@@ -24,18 +24,26 @@
 Use Claude through an API key or a Pro/Max subscription, Gemini through the free tier, or any OpenAI-compatible server (OpenAI, OpenRouter, Ollama, LM Studio) — and switch providers mid-conversation without losing history. More model integrations are one class away.
 
 <p align="center">
-  <a href="assets/screenshots/bare.svg"><img src="assets/screenshots/bare.svg" alt="minimal with nothing installed: default theme and text header" width="100%"></a>
-  <br><sub><b>Bare by default</b> — a fresh install, no extensions</sub>
+  <img src="assets/demos/hero.gif" alt="minimal fixing a bug: plan panel, permission dialog, live diff and green tests in a customised theme" width="100%">
+  <br><sub><b>A coding turn</b> — plan, permission, live diff and green tests in a customised minimal</sub>
+</p>
+
+<p align="center">
+  <img src="assets/demos/before_after.gif" alt="the same session in a bare minimal, then after copying themes, a logo and panels into ~/.minimal" width="100%">
+  <br><sub><b>Bare by default, yours by config</b> — the same session before and after copying a few extensions into <code>~/.minimal</code></sub>
 </p>
 
 <table>
 <tr>
-<td width="33%" align="center"><a href="assets/screenshots/custom-theme.svg"><img src="assets/screenshots/custom-theme.svg" alt="minimal with a custom theme and sidebar" width="100%"></a><br><sub>Colour theme + sidebar</sub></td>
-<td width="33%" align="center"><a href="assets/screenshots/custom-bulbasaur.svg"><img src="assets/screenshots/custom-bulbasaur.svg" alt="minimal with a Bulbasaur pixel-art logo and a context gauge" width="100%"></a><br><sub>Pixel-art logo + context gauge</sub></td>
-<td width="33%" align="center"><a href="assets/screenshots/custom-coffee.svg"><img src="assets/screenshots/custom-coffee.svg" alt="minimal with a coffee-cup logo, command menu and files sidebar" width="100%"></a><br><sub>Command menu + files panel</sub></td>
+<td width="50%" align="center"><img src="assets/demos/themes.gif" alt="switching themes live with /theme" width="100%"><br><sub>Themes switch live with <code>/theme</code></sub></td>
+<td width="50%" align="center"><img src="assets/demos/marketplace.gif" alt="installing a theme and four widgets from the marketplace with /ext" width="100%"><br><sub>Install from the marketplace with <code>/ext</code>, hot-reloaded</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="assets/demos/self_extend.gif" alt="the model writes an extension, reloads it and calls its new tool" width="100%"><br><sub>The model writes an extension and uses it in the same turn</sub></td>
+<td width="50%" align="center"><img src="assets/demos/logo.gif" alt="an image converted into the header logo, then themes built from one colour" width="100%"><br><sub>Your image as the logo (<code>scripts/logo.py</code>) and themes from one colour (<code>/theme_builder</code>)</sub></td>
 </tr>
 </table>
-<p align="center"><sub><b>Yours by config</b> — every look above is an extension, written by the model or installed from the marketplace</sub></p>
+<p align="center"><sub>Recorded with <a href="https://github.com/charmbracelet/vhs">VHS</a> from <code>assets/demos/</code> (<code>record.sh</code>); the model's replies are scripted so every demo replays exactly</sub></p>
 
 <table>
 <tr><td><b>A real terminal interface</b></td><td>A Textual UI with a welcome header, Markdown replies, tool-call blocks coloured by state (running, done, failed), live diffs for edits, a confirm dialog, a command palette (<code>Ctrl+P</code>), <code>Esc</code> to interrupt a turn, and a status line with model, provider, directory, git branch and context size.</td></tr>

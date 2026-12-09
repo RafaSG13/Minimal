@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `scripts/logo.py` writes `__api__ = "2"` into the logo extension it generates; without it the loader refused the
+  file as declaring no `__api__`.
+
 ## 0.11.0
 
 ### Changed

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from minimal.extensions.metadata import api_problem, read_metadata
 from minimal.extensions.registry import Registry
 
 _SPEC = importlib.util.spec_from_file_location("logo_script", Path(__file__).parent.parent / "scripts" / "logo.py")
@@ -35,7 +36,9 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(colors[art[0][0]], "#ff0000")
         self.assertEqual(colors[art[0][2]], "#0000ff")
         ns = {}
-        exec(extension_source(art, colors, "x"), ns)
+        source = extension_source(art, colors, "x")
+        self.assertIsNone(api_problem(read_metadata(source.encode(), "logo.py").api))
+        exec(source, ns)
         registry = Registry()
         ns["register"](registry)
         self.assertEqual(registry.logo.art, art)
