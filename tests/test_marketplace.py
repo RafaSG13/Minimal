@@ -121,36 +121,57 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_COUNT": "4",
+    "GIT_CONFIG_KEY_0": "maintenance.auto",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "gc.auto",
+    "GIT_CONFIG_VALUE_1": "0",
+    "GIT_CONFIG_KEY_2": "gc.autoDetach",
+    "GIT_CONFIG_VALUE_2": "false",
+    "GIT_CONFIG_KEY_3": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_3": "false",
+}
+"""Git identity and no background maintenance, gc or fsmonitor for every git the tests run."""
+
+
 class MarketplaceTest(unittest.TestCase):
-    def setUp(self):
+    @classmethod
+    def setUpClass(cls):
+        """Build the marketplace (bare repo, clone, the ``hello`` commit) once; each test gets a copy."""
         if shutil.which("git") is None:
-            self.skipTest("git is not installed")
+            raise unittest.SkipTest("git is not installed")
+        cls.template = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(remove_tree, cls.template)
+        bare = cls.template / "market.git"
+        work = cls.template / "work"
+        with mock.patch.dict(os.environ, GIT_ENV):
+            git("init", "--quiet", "--bare", "--initial-branch=main", str(bare))
+            git("clone", "--quiet", str(bare), str(work))
+            (work / "extensions").mkdir(parents=True)
+            git("checkout", "--quiet", "-b", "main", cwd=work)
+            (work / "extensions" / "hello.py").write_text(HELLO)
+            git("add", ".", cwd=work)
+            git("commit", "--quiet", "-m", "extensions/hello.py", cwd=work)
+            git("push", "--quiet", "origin", "main", cwd=work)
+
+    def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(remove_tree, self.tmp)
         self.bare = self.tmp / "market.git"
+        self.work = self.tmp / "work"
         self.home_extensions = self.tmp / "global"
         self.global_dir = self.home_extensions
-        env = {
-            "GIT_AUTHOR_NAME": "t",
-            "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@example.com",
-            "MINIMAL_MARKETPLACE": str(self.bare),
-            # No background gc/maintenance or fsmonitor daemon outliving a git command.
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_COUNT": "4",
-            "GIT_CONFIG_KEY_0": "maintenance.auto",
-            "GIT_CONFIG_VALUE_0": "false",
-            "GIT_CONFIG_KEY_1": "gc.auto",
-            "GIT_CONFIG_VALUE_1": "0",
-            "GIT_CONFIG_KEY_2": "gc.autoDetach",
-            "GIT_CONFIG_VALUE_2": "false",
-            "GIT_CONFIG_KEY_3": "core.fsmonitor",
-            "GIT_CONFIG_VALUE_3": "false",
-        }
         for patcher in (
-            mock.patch.dict(os.environ, env),
+            mock.patch.dict(os.environ, {**GIT_ENV, "MINIMAL_MARKETPLACE": str(self.bare)}),
+            # The built-in marketplace must never be cloned from the network.
+            mock.patch.object(marketplace, "DEFAULT_URL", str(self.tmp / "default.git")),
             mock.patch.object(marketplace, "CACHE_ROOT", self.tmp / "cache"),
             mock.patch.object(loader, "GLOBAL_EXTENSIONS_DIR", self.home_extensions),
             mock.patch.object(config, "SETTINGS_FILE", self.tmp / "settings.json"),
@@ -158,12 +179,8 @@ class MarketplaceTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-        git("init", "--quiet", "--bare", "--initial-branch=main", str(self.bare))
-        self.work = self.tmp / "work"
-        git("clone", "--quiet", str(self.bare), str(self.work))
-        (self.work / "extensions").mkdir(parents=True)
-        git("checkout", "--quiet", "-b", "main", cwd=self.work)
-        self.push_hello(HELLO)
+        shutil.copytree(self.template, self.tmp, symlinks=True, dirs_exist_ok=True)
+        git("remote", "set-url", "origin", str(self.bare), cwd=self.work)
 
     def push_hello(self, source):
         """Commit ``source`` as ``extensions/hello.py`` and push it to the marketplace."""

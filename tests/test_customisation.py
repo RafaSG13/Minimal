@@ -332,7 +332,9 @@ class RegistryOrderTest(unittest.TestCase):
         self.assertEqual((registry.widgets["w"].area, registry.panels["p"].order), ("footer", 2))
 
 
-class TuiCustomisationTest(CustomisationTest, unittest.IsolatedAsyncioTestCase):
+class TuiCustomisationBase(CustomisationTest, unittest.IsolatedAsyncioTestCase):
+    """An App in a temporary project for TUI tests. It holds no tests, so modules that subclass it run only their own."""
+
     def setUp(self):
         super().setUp()
         self.marks = self.tmp / "marks.txt"
@@ -393,6 +395,8 @@ class TuiCustomisationTest(CustomisationTest, unittest.IsolatedAsyncioTestCase):
     def output(self, app) -> str:
         return "\n".join(str(s.render()) for s in app.query(".output").results(Static))
 
+
+class TuiCustomisationTest(TuiCustomisationBase):
     async def test_a_keybinding_runs_on_a_worker_survives_reload_and_reports_errors(self):
         self.write_ext("marker", self.MARKER)
         app = self.start()
