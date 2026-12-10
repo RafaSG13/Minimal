@@ -21,7 +21,7 @@
 
 **A minimal, extensible coding-agent harness for the terminal.** minimal is a small agent loop — model → tools → model — with a Textual terminal UI, written so that every piece can be read in one sitting and replaced from a single Python file. Tools, slash commands, providers, hooks, widgets, themes and even the header logo are registered by extensions, and the agent can write, install and hot-reload its own extensions mid-conversation.
 
-Use Claude through an API key or a Pro/Max subscription, Gemini through the free tier, or any OpenAI-compatible server (OpenAI, OpenRouter, Ollama, LM Studio) — and switch providers mid-conversation without losing history. More model integrations are one class away.
+Use Claude through an API key or, with the marketplace item `claude_subscription`, a Pro/Max subscription, Gemini through the free tier, or any OpenAI-compatible server (OpenAI, OpenRouter, Ollama, LM Studio) — and switch providers mid-conversation without losing history. More model integrations are one class away.
 
 <p align="center">
   <img src="assets/demos/hero.gif" alt="minimal fixing a bug: plan panel, permission dialog, live diff and green tests in a customised theme" width="100%">
@@ -82,24 +82,6 @@ minimal
 Add Gemini or OpenAI to that install with `uv pip install --python "$(brew --prefix minimal)/libexec/bin/python" google-genai openai`; repeat it after each `brew upgrade minimal`, which builds a fresh environment. Or use `uv tool install 'mnml-agent[all]'` instead.
 
 Installed extensions live in `~/.minimal/extensions/` (and a project's `.minimal/extensions/`); see [docs/extensions.md](docs/extensions.md#marketplace).
-
-### Upgrading from 0.5
-
-0.6 slims the core; the extension API goes from 2.0 to 2.1 (additions only, so every extension for API 2 keeps working):
-
-1. **Gemini or OpenAI-compatible servers:** reinstall with the extra, `uv tool install --force 'mnml-agent[gemini]'` (or `[openai]`, `[all]`). Without it, picking the provider says what to install.
-2. **Claude Pro/Max subscription:** the `claude` provider is no longer built in. Run `minimal ext install claude_subscription` (it shows a scan of the code and asks), then `minimal --login claude`. Your saved login in `~/.minimal/claude-auth.json` moves into the item's data folder the first time it is used; `provider: "claude"` in your settings keeps working. `minimal --login` and `--logout` now take a provider name when more than one has a login.
-3. Setup asks with numbered lists instead of arrow-key menus (the key you paste is still hidden), and `questionary` is no longer a dependency.
-4. The model's `ext_search`, `ext_install` and `ext_publish` tools come from the bundled `marketplace_tools` extension; list it in `extensions.disabled` to turn them off.
-5. The image-to-logo converter is `scripts/logo.py` of this repository (`uv run scripts/logo.py IMAGE`), no longer `python -m minimal.extensions.logo`.
-
-### Upgrading from 0.4
-
-0.5 moves the extension API to 2.0, so an existing install needs these steps:
-
-1. **Reinstall** with `--force` and the command above.
-2. **Update your extensions.** Everything written for API 1 is refused at start (`written for minimal API 1.x, this minimal has API 2.0: install a version of it made for API 2`). Run `/ext`, pick the marketplace, tick the items shown as updates in each category, then `/reload`. Every marketplace item has an API 2 version; your own extensions need `__api__ = "2"` (and, if they used the theme names of `minimal.api.theme`, see [docs/extensions.md](docs/extensions.md#api-versions)).
-3. **Remove `go_tui`.** The old `--ui go` extension is gone: delete `go_tui/` from `~/.minimal/extensions/` or a project's `.minimal/extensions/` (and its entry in that folder's `.lock.json`).
 
 ### Run from source
 
@@ -226,7 +208,7 @@ Settings are layered JSON files: `~/.minimal/settings.json` (global) < `.minimal
 {
   "theme": "dark",
   "permissions": {"allow": ["bash(git status*)", "write(src/**)"], "deny": ["read(.env)"]},
-  "extensions": {"disabled": ["widgets/token_sparkline"], "settings": {"compact": {"compact_at": 150000}}}
+  "extensions": {"disabled": ["widgets/usage"], "settings": {"compact": {"compact_at": 150000}}}
 }
 ```
 
@@ -403,7 +385,7 @@ uv run mypy
 uv run coverage run -m unittest discover -s tests && uv run coverage report
 ```
 
-CI runs one Ubuntu job on every pull request and on `main` (Python 3.12: `ruff`, `mypy`, the suite with `coverage report` failing below the threshold in `pyproject.toml`, and `minimal ext check` of every item of the default marketplace). The full matrix (Ubuntu and macOS, Python 3.11–3.13) runs before each release, weekly and on demand. Plain `uv run python -m unittest discover -s tests` runs the suite without coverage. The suite needs no network or API key. It covers:
+CI runs one Ubuntu job on every pull request and on `main` (Python 3.12: `ruff`, `mypy`, the suite with `coverage report` failing below the threshold in `pyproject.toml`, and `minimal ext check` of every item of the default marketplace). The full matrix (Ubuntu and macOS, Python 3.11–3.13) runs before each release, daily and on demand. Plain `uv run python -m unittest discover -s tests` runs the suite without coverage. The suite needs no network or API key. It covers:
 
 | Test file             | What's covered                                                                                   |
 | --------------------- | ------------------------------------------------------------------------------------------------ |
