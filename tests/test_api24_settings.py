@@ -393,7 +393,7 @@ class SetThemeTest(Api24Test):
         self.assertFalse(config.SETTINGS_FILE.exists())
 
 
-class TuiSetThemeTest(base.TuiCustomisationTest):
+class TuiSetThemeTest(base.TuiCustomisationBase):
     OCEAN = """
         import os
 

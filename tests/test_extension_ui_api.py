@@ -15,7 +15,7 @@ from minimal.extensions import loader
 from minimal.extensions.registry import Registry, styled_line
 from minimal.providers import windows
 from minimal.ui.tui.widgets import PanelView, Section, SectionHeading
-from tests.test_customisation import CustomisationTest, TuiCustomisationTest
+from tests.test_customisation import CustomisationTest, TuiCustomisationBase
 
 
 def text_of(widget: Static) -> str:
@@ -137,7 +137,7 @@ class SettingsSchemaTest(CustomisationTest):
                 self.assertTrue(any("bad" in e for e in errors), errors)
 
 
-class ApiTuiTest(TuiCustomisationTest):
+class ApiTuiTest(TuiCustomisationBase):
     async def test_invalidate_from_a_thread_redraws_a_panel_without_an_interval(self):
         self.write_ext(
             "ticker",
@@ -312,7 +312,7 @@ class ApiTuiTest(TuiCustomisationTest):
                 self.core.stop_git()
 
 
-class ExtSettingsCommandTest(TuiCustomisationTest):
+class ExtSettingsCommandTest(TuiCustomisationBase):
     EXT = SettingsSchemaTest.EXT
 
     async def test_list_show_set_validate_and_reset_round_trip(self):
