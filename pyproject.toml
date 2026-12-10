@@ -11,6 +11,7 @@ authors = [
 requires-python = ">=3.11"
 keywords = ["agent", "llm", "cli", "claude", "gemini"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.11",
@@ -19,14 +20,14 @@ classifiers = [
     "Topic :: Software Development",
 ]
 dependencies = [
-    "anthropic>=2.3.0",
-    "textual>=8.2",
+    "anthropic>=2.3.0,<3",
+    "textual>=8.2,<9",
 ]
 
 [project.optional-dependencies]
-gemini = ["google-genai>=2.34.0"]
-openai = ["openai>=3.49.0"]
-all = ["google-genai>=2.34.0", "openai>=3.49.0"]
+gemini = ["google-genai>=2.34.0,<3"]
+openai = ["openai>=3.49.0,<4"]
+all = ["google-genai>=2.34.0,<3", "openai>=3.49.0,<4"]
 
 [project.urls]
 Homepage = "https://github.com/RafaSG13/Minimal"
@@ -74,5 +75,5 @@ source = ["minimal"]
 branch = true
 
 [tool.coverage.report]
-# One point under the measured total (84.4% at 0.5), so platform differences do not fail CI; raise it as coverage grows.
-fail_under = 83
+# One point under the measured total (90.7% at 1.0.0), so platform differences do not fail CI; raise it as coverage grows.
+fail_under = 89

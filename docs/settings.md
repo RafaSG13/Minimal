@@ -81,7 +81,7 @@ The terminal UI is shaped without code by the `ui` group. Every key applies on `
     "density": "compact",
     "prompt_glyph": "λ",
     "placeholder": "ask me anything",
-    "widgets": {"session": {"area": "footer", "order": -5}, "token_sparkline": {"enabled": false}},
+    "widgets": {"session": {"area": "footer", "order": -5}, "usage": {"enabled": false}},
     "status": {"git": {"side": "right"}, "model": {"order": 50}, "clock": {"enabled": false}},
     "keys": {"toggle_sidebar": "ctrl+t", "example:stats": "alt+s", "cycle_mode": "f2"},
     "css": "my.tcss"
@@ -189,7 +189,7 @@ prints each file with its scope (or `(not found)`), then one line per effective 
     "deny": ["read(~/.ssh/**)"]
   },
   "extensions": {
-    "disabled": ["widgets/token_sparkline"],
+    "disabled": ["widgets/usage"],
     "settings": {"compact": {"compact_at": 150000}}
   }
 }
