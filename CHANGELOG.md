@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Changed
+
+- `/ext` in the terminal UI opens a full screen instead of a chain of dialogs. The marketplaces are a list (add one
+  with `a`, remove a saved one with `d`); enter opens one, and esc goes back to the list to pick another without
+  starting `/ext` again. Inside a marketplace the extensions of every category are in one list (tab narrows it to a
+  category), space ticks, and a pane follows the cursor with the description, version, API, tags, packages,
+  `__depends__`/`__conflicts__`, what is installed and whether an update or local changes are pending. `a` applies the
+  ticks of that marketplace (asking where to install, which updates to take and, for a global install, to confirm the
+  scan) and reopens the screen where it was. Ticks are kept while you switch marketplaces. Other frontends keep the
+  prompts.
+
 ### Fixed
 
 - `scripts/logo.py` writes `__api__ = "2"` into the logo extension it generates; without it the loader refused the
