@@ -11,10 +11,9 @@ by extensions take precedence over built-ins with the same name
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from minimal import config
@@ -33,10 +32,20 @@ from minimal.core.session import (
     user_prompts,
 )
 from minimal.extensions import audit, loader, marketplace
-from minimal.extensions.metadata import read_metadata
 from minimal.extensions.registry import MODE_OFF, STATUS_SIDES, WIDGET_AREAS, CommandComplete, Registry
 from minimal.providers import login_provider
 from minimal.ui import ext_settings, setup
+from minimal.ui.ext_browse import (
+    CATEGORY_LABELS,
+    ExtBrowseResult,
+    ExtBrowseState,
+    category_label,
+    entry_key,
+    entry_label,
+    ext_relations,
+    gone_key,
+    marketplace_label,
+)
 from minimal.ui.export import assistant_texts, native_copy, session_markdown
 
 
@@ -552,18 +561,6 @@ _ORPHANS = "\x00orphans"
 """Marketplace- and category-picker option values that cannot be URLs or categories."""
 
 
-def _ext_relations(path: Path) -> str:
-    """``(needs a, b; conflicts with c)`` from the extension's ``__depends__`` and ``__conflicts__``; ``""`` if none or unreadable."""
-    try:
-        source = loader.read_extensions([path])[0]
-        meta = read_metadata(source.entry, str(source.entry_path))
-    except (OSError, ValueError):
-        return ""
-    parts = [f"needs {', '.join(meta.depends)}"] if meta.depends else []
-    parts += [f"conflicts with {', '.join(meta.conflicts)}"] if meta.conflicts else []
-    return f"({'; '.join(parts)})" if parts else ""
-
-
 def _ext(args: str, ctx: Context) -> None:
     app = _app(ctx)
     if args.split(None, 1)[:1] == ["settings"]:  # its value is JSON or free text: not shlex-split
@@ -579,7 +576,7 @@ def _ext(args: str, ctx: Context) -> None:
             notes = [
                 "disabled" if loader.ext_id(path) in app.settings.disabled else "",
                 f"no longer offered by {marketplace.label(gone[path])}" if path in gone else "",
-                _ext_relations(path),
+                ext_relations(path),
             ]
             print(f"{where:<8} {category:<10} {path.stem:<20} {path} {' '.join(n for n in notes if n)}".rstrip())
         if not rows:
@@ -595,25 +592,11 @@ def _ext(args: str, ctx: Context) -> None:
         raise ValueError(f"usage: {EXT_USAGE}")
 
 
-CATEGORY_LABELS = {"extensions": "Extensions", "themes": "Themes", "tools": "Tools", "widgets": "TUI components"}
-"""How the ``/ext`` picker names each marketplace category."""
-
-
-def _marketplace_label(url: str) -> str:
-    name = marketplace.names().get(url)
-    text = url if name is None else f"{name} ({url})"
-    if url == marketplace.DEFAULT_URL:
-        text += " (default)"
-    if url == os.environ.get("MINIMAL_MARKETPLACE"):
-        text += " ($MINIMAL_MARKETPLACE)"
-    return text
-
-
 def _pick_marketplace(app: App) -> str | None:
     """Ask for a marketplace, letting the user add or remove saved ones; ``None`` if cancelled."""
     while True:
         saved = marketplace.saved_marketplaces()
-        options = [(url, _marketplace_label(url)) for url in marketplace.marketplaces()]
+        options = [(url, marketplace_label(url)) for url in marketplace.marketplaces()]
         options.append((_ADD, "+ Add a marketplace…"))
         if saved:
             options.append((_REMOVE, "- Remove a saved marketplace…"))
@@ -628,45 +611,44 @@ def _pick_marketplace(app: App) -> str | None:
             except (ValueError, RuntimeError) as e:
                 print(f"Could not add {url}: {e}", file=sys.stderr)
         elif choice == _REMOVE:
-            url = app.frontend.choose("Remove a saved marketplace", [(u, _marketplace_label(u)) for u in saved])
+            url = app.frontend.choose("Remove a saved marketplace", [(u, marketplace_label(u)) for u in saved])
             if url is not None:
                 marketplace.remove_marketplace(url)
-                print(f"Removed marketplace {_marketplace_label(url)}")
+                print(f"Removed marketplace {marketplace_label(url)}")
         else:
             return choice
 
 
-def _entry_label(entry: marketplace.Entry) -> str:
-    label = marketplace.format_listing(entry.listing)
-    if entry.release.newer is not None:
-        label += f" · latest for this minimal (newer needs API {entry.release.newer.api})"
-    if entry.outdated:
-        label += " · update available"
-        old, new = entry.installed_version, entry.listing.version
-        if old and new and old != new:
-            label += f" ({old} → {new})"
-    elif entry.installed:
-        label += f" · installed ({', '.join(entry.installed)})"
-        if entry.modified:
-            label += " · local changes"
-    if not entry.listing.compatible:
-        label += f" · not for this minimal (API {entry.listing.api})"
-    return label
-
-
-def _category_label(category: str, entries: list[marketplace.Entry]) -> str:
-    installed = sum(1 for e in entries if e.installed)
-    label = f"{CATEGORY_LABELS[category]} ({len(entries)}"
-    return label + (f", {installed} installed)" if installed else ")")
-
-
 def _ext_picker(app: App) -> None:
-    """Pick a marketplace and a category, then tick its extensions: ticking installs, unticking uninstalls.
+    """Open the extensions screen if the frontend has one, else pick a marketplace and a category with prompts.
 
-    Ticked extensions whose installed copy is not the offered version (the newest one written for
-    this minimal's API) are offered for update; those with local changes start unticked and say
-    that updating overwrites them. Nothing changes on disk until every question is answered.
+    Either way, ticked extensions are installed and unticked ones uninstalled; ticked extensions whose installed
+    copy is not the offered version (the newest one written for this minimal's API) are offered for update, and
+    those with local changes start unticked and say that updating overwrites them. Nothing changes on disk until
+    every question is answered.
     """
+    browse = getattr(app.frontend, "browse_extensions", None)
+    if browse is not None:
+        _ext_browser(app, browse)
+    else:
+        _ext_prompts(app)
+
+
+def _ext_browser(app: App, browse: Callable[[ExtBrowseState, str], ExtBrowseResult | None]) -> None:
+    """Run the extensions screen until it is closed; each time it asks to apply, apply and reopen it where it was."""
+    state = ExtBrowseState()
+    while (result := browse(state, app.cwd)) is not None:
+        catalog = state.catalogs[result.url]
+        entries = [e for e in catalog.entries if entry_key(e) in result.ticked or e.installed]
+        gone = [o for o in catalog.gone if gone_key(o) not in result.ticked]
+        ticked = {(e.listing.category, e.listing.name) for e in entries if entry_key(e) in result.ticked}
+        if _apply_changes(app, entries, ticked, gone):
+            state.catalogs.pop(result.url)  # what is installed has changed: fetch it again
+            state.ticks.pop(result.url)
+
+
+def _ext_prompts(app: App) -> None:
+    """The prompt-by-prompt picker: a marketplace, a category, then its extensions to tick."""
     url = _pick_marketplace(app)
     if url is None:
         print("Cancelled.")
@@ -678,7 +660,7 @@ def _ext_picker(app: App) -> None:
     if not by_category and not gone:
         print(f"No extensions in {url}.")
         return
-    options = [(c, _category_label(c, entries)) for c, entries in by_category.items()]
+    options = [(c, category_label(c, entries)) for c, entries in by_category.items()]
     if gone:
         options.append((_ORPHANS, f"No longer offered by {marketplace.label(url)} ({len(gone)} installed)"))
     category = app.frontend.choose(f"Category · {url}", options)
@@ -690,33 +672,56 @@ def _ext_picker(app: App) -> None:
         return
     entries = by_category[category]
     ticked = app.frontend.choose_many(
-        f"{CATEGORY_LABELS[category]} · {url}", [(e.listing.name, _entry_label(e), bool(e.installed)) for e in entries]
+        f"{CATEGORY_LABELS[category]} · {url}", [(e.listing.name, entry_label(e), bool(e.installed)) for e in entries]
     )
     if ticked is None:
         print("Cancelled.")
         return
-    to_install = [e for e in entries if not e.installed and e.listing.name in ticked]
+    _apply_changes(app, entries, {(category, name) for name in ticked})
+
+
+def _apply_changes(
+    app: App,
+    entries: list[marketplace.Entry],
+    ticked: set[tuple[str, str]],
+    gone: Sequence[marketplace.Orphan] = (),
+) -> bool:
+    """Install the ``entries`` ticked (as ``(category, name)``) that are not installed and uninstall the installed ones
+    that are not; offer to update the outdated ticked ones; uninstall ``gone``. Then reload.
+
+    Asks where to install, which updates to take and (for a global install) whether the code looks safe. Nothing
+    changes on disk until all of that is answered.
+
+    Returns:
+        ``False`` if the user cancelled a question; ``True`` otherwise (also when nothing was to be done).
+    """
+
+    def is_ticked(e: marketplace.Entry) -> bool:
+        return (e.listing.category, e.listing.name) in ticked
+
+    to_install = [e for e in entries if not e.installed and is_ticked(e)]
     for e in to_install:
         if not e.listing.compatible:
             print(f"Skipped {e.listing.name}: {e.listing.problem}")
     to_install = [e for e in to_install if e.listing.compatible]
-    to_remove = [e for e in entries if e.installed and e.listing.name not in ticked]
-    outdated = [e for e in entries if e.outdated and e.listing.compatible and e.listing.name in ticked]
+    to_remove = [e for e in entries if e.installed and not is_ticked(e)]
+    outdated = [e for e in entries if e.outdated and e.listing.compatible and is_ticked(e)]
     scope = "global"
     if to_install:
+        categories = {e.listing.category for e in to_install}
+        if len(categories) == 1:
+            [category] = categories
+            global_dir = loader.category_dir(loader.global_extensions_dir(), category)
+            project_dir = loader.category_dir(loader.project_extensions_dir(app.cwd), category)
+        else:
+            global_dir, project_dir = loader.global_extensions_dir(), loader.project_extensions_dir(app.cwd)
         where = app.frontend.choose(
             f"Install {len(to_install)} item(s) into",
-            [
-                ("global", f"Global: {loader.category_dir(loader.global_extensions_dir(), category)}"),
-                (
-                    "project",
-                    f"This project: {loader.category_dir(loader.project_extensions_dir(app.cwd), category)}",
-                ),
-            ],
+            [("global", f"Global: {global_dir}"), ("project", f"This project: {project_dir}")],
         )
         if where is None:
             print("Cancelled.")
-            return
+            return False
         scope = where
     to_update = []
     if outdated:
@@ -725,7 +730,7 @@ def _ext_picker(app: App) -> None:
             [
                 (
                     e.listing.name,
-                    _entry_label(e) + (" · local changes will be overwritten" if set(e.modified) & set(e.outdated) else ""),
+                    entry_label(e) + (" · local changes will be overwritten" if set(e.modified) & set(e.outdated) else ""),
                     not set(e.modified) & set(e.outdated),
                 )
                 for e in outdated
@@ -733,16 +738,16 @@ def _ext_picker(app: App) -> None:
         )
         if picked is None:
             print("Cancelled.")
-            return
+            return False
         to_update = [e for e in outdated if e.listing.name in picked]
-    if not (to_install or to_remove or to_update):
+    if not (to_install or to_remove or to_update or gone):
         print("No changes.")
-        return
+        return True
     to_review = [e.release for e in to_install if scope == "global"]
     to_review += [e.release for e in to_update if "global" in e.outdated]
     if to_review and not marketplace.confirm_global(to_review, app.frontend.ask):
         print("Cancelled.")
-        return
+        return False
     for e in to_install:
         dest, _ = marketplace.install_release(e.release, scope, app.cwd)
         print(f"Installed {e.listing.name} at {dest}")
@@ -758,8 +763,11 @@ def _ext_picker(app: App) -> None:
         print(msg)
     for e in to_remove:
         for s in e.installed:
-            print(f"Removed {marketplace.uninstall(e.listing.name, s, app.cwd, category)}")
+            print(f"Removed {marketplace.uninstall(e.listing.name, s, app.cwd, e.listing.category)}")
+    for o in gone:
+        print(f"Removed {marketplace.uninstall(o.name, o.scope, app.cwd, o.category)}")
     print(app.reload_summary())
+    return True
 
 
 def _remove_orphans(app: App, url: str, gone: list[marketplace.Orphan]) -> None:
@@ -773,13 +781,7 @@ def _remove_orphans(app: App, url: str, gone: list[marketplace.Orphan]) -> None:
     if ticked is None:
         print("Cancelled.")
         return
-    to_remove = [o for key, o in keys.items() if key not in ticked]
-    if not to_remove:
-        print("No changes.")
-        return
-    for o in to_remove:
-        print(f"Removed {marketplace.uninstall(o.name, o.scope, app.cwd, o.category)}")
-    print(app.reload_summary())
+    _apply_changes(app, [], set(), [o for key, o in keys.items() if key not in ticked])
 
 
 def _complete_word(args: str, options: Iterable[str]) -> list[str]:

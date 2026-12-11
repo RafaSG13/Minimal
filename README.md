@@ -157,7 +157,7 @@ More providers come from extensions. The marketplace's `claude_subscription` add
 | `/reload`                    | Reload extensions and settings from disk                                   |
 | `/settings`                  | Show the settings files and each effective setting with where it comes from |
 | `/trust`                     | Scan this project's extensions and trust-gated settings, then choose whether to trust and apply them |
-| `/ext …`                     | Install, update, remove, list and publish extensions (also `/extensions`)  |
+| `/ext …`                     | Browse marketplaces, install, update, remove, list and publish extensions (also `/extensions`) |
 | `/setup`, `/login`, `/logout`| Change the saved default, sign in to a provider that uses a login (`/login [provider]`), forget that login |
 | `/exit`                      | Quit (also `/quit` and `Ctrl+Q`)                                           |
 
@@ -270,7 +270,7 @@ Versions come from the repository's git history. For each item minimal takes the
 The default marketplace is [`RafaSG13/minimal-marketplace`](https://github.com/RafaSG13/minimal-marketplace). `MINIMAL_MARKETPLACE` adds another URL or local path (for example your fork) and makes it the one the model's tools use.
 
 ```
-/ext                              pick a marketplace and a category, then tick items to install, update or remove
+/ext                              full-screen browser: pick a marketplace, read each item, tick to install, update or remove
 /ext list                         list installed items by scope and category, marking those no longer offered
 /ext search <query> [category]    search every marketplace by name, description or tag
 /ext publish <path> [name]        push a publish/<name>-<timestamp> branch and open a pull request (with `gh`)

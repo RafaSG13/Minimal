@@ -11,6 +11,8 @@ from textual.screen import ModalScreen
 
 from minimal.core.app import ConsoleFrontend
 from minimal.extensions.registry import CommandRun
+from minimal.ui.ext_browse import ExtBrowseResult, ExtBrowseState
+from minimal.ui.tui.ext_screen import ExtensionsScreen
 from minimal.ui.tui.screens import (
     ChecklistScreen,
     ChoiceScreen,
@@ -254,6 +256,15 @@ class TuiFrontend:
         elif not isinstance(content, (str, Content)):
             raise TypeError(f"overlay: expected text, styled lines or Content; got {type(content).__name__}")
         self._modal(lambda _: OverlayScreen(title, content), timeout)
+
+    def browse_extensions(self, state: ExtBrowseState, cwd: str) -> ExtBrowseResult | None:
+        """Open the full-screen extension browser (``/ext``) and wait until it is closed or asks to apply ticks.
+
+        Without this method a frontend gets the prompt-by-prompt picker.
+        """
+        if self._in_terminal():
+            raise RuntimeError("the extensions screen needs the terminal UI, which is suspended for a terminal command")
+        return self._modal(lambda _: ExtensionsScreen(state, cwd))
 
     def _call_ui(self, fn: Callable[..., Any], *args: Any) -> Any:
         """Run ``fn`` on the UI thread and return its result (:meth:`_on_ui` drops it on the UI thread itself)."""
