@@ -53,7 +53,8 @@ class ExtScreenTest(TuiCustomisationBase):
 
     async def open_screen(self, pilot) -> ExtensionsScreen:
         pilot.app.submit("/ext")
-        await self.wait_until(pilot, lambda: isinstance(pilot.app.screen, ExtensionsScreen))
+        await self.wait_until(pilot, lambda: isinstance(pilot.app.screen, ExtensionsScreen) and pilot.app.screen.listed)
+        await pilot.pause()
         return pilot.app.screen
 
     async def open_marketplace(self, pilot, screen, url):
