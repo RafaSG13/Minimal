@@ -35,12 +35,15 @@ class ExtScreenTest(TuiCustomisationBase):
         if shutil.which("git") is None:
             self.skipTest("git is not installed")
         super().setUp()
+        env = mock.patch.dict(os.environ, GIT_ENV)  # git needs an identity to commit the marketplaces below
+        env.start()
+        self.addCleanup(env.stop)
         market_root = Path(tempfile.mkdtemp())
         self.addCleanup(remove_tree, market_root)
         self.alpha = make_marketplace(market_root, "alpha", {"extensions/hello.py": HELLO, "themes/ocean.py": OCEAN})
         self.beta = make_marketplace(market_root, "beta", {"extensions/other.py": HELLO.replace("Say hello", "Say other")})
         for patcher in (
-            mock.patch.dict(os.environ, {**GIT_ENV, "MINIMAL_MARKETPLACE": str(self.alpha)}),
+            mock.patch.dict(os.environ, {"MINIMAL_MARKETPLACE": str(self.alpha)}),
             mock.patch.object(marketplace, "DEFAULT_URL", str(market_root / "nowhere.git")),
             mock.patch.object(marketplace, "CACHE_ROOT", self.tmp / "cache"),
         ):
