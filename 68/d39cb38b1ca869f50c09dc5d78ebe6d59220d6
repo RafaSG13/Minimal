@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_e81853c41416fb 5-15
+README.md
+  h_e81853c41416fb 160,273
+src/minimal/ui/commands.py
+  h_e81853c41416fb 16,38-48,579,599,614,617,622-623,625-634,637-647,650-651,663,675,680-702,707-708,711-717,720,724,733,741,743,745,750,766-768,770,784
+src/minimal/ui/ext_browse.py
+  h_e81853c41416fb 1-190
+src/minimal/ui/tui/ext_screen.py
+  h_e81853c41416fb 1-428
+src/minimal/ui/tui/frontend.py
+  h_e81853c41416fb 14-15,260-268
+tests/test_ext_screen.py
+  h_e81853c41416fb 1-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "68d39cb38b1ca869f50c09dc5d78ebe6d59220d6",
+  "prompts": {},
+  "humans": {
+    "h_e81853c41416fb": {
+      "author": "RafaSG13 <rafasrrg13@gmail.com>"
+    }
+  }
+}
