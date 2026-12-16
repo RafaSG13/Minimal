@@ -24,7 +24,7 @@ minimal
 
 Add Gemini or OpenAI to that install with `uv pip install --python "$(brew --prefix minimal)/libexec/bin/python" google-genai openai`; repeat it after each `brew upgrade minimal`, which builds a fresh environment. Or use `uv tool install 'mnml-agent[all]'` instead.
 
-Installed extensions live in `~/.minimal/extensions/` (and a project's `.minimal/extensions/`); see [extensions.md](extensions.md#marketplace).
+Installed extensions live in `~/.minimal/extensions/` (and a project's `.minimal/extensions/`); see [extensions.md](extensions.md#layout-and-where-to-save).
 
 ### Run from source
 
