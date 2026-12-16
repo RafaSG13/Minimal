@@ -30,7 +30,7 @@ alias minimal='minimal -e "$DEMOS/scripted_claude.py"'
 cd "$H/acme"
 EOF
 cat >>"$ROOT/env.sh" <<'EOF'
-PS1='\[\e[38;2;111;134;244m\]\W\[\e[0m\] \[\e[38;2;242;95;196m\]❯\[\e[0m\] '
+PS1='\[\e[38;2;138;138;138m\]\W\[\e[0m\] \[\e[38;2;255;255;255m\]❯\[\e[0m\] '
 EOF
 
 # /ext shows the real default marketplace but clones the local checkout.
@@ -94,26 +94,32 @@ copy_items() { # DEST kind names...
   for n in "$@"; do cp "$MARKETPLACE/$kind/$n.py" "$dest/"; done
 }
 
-install_look() {
+install_look() { # DEST LOGO
   local dest="$1"
   copy_items "$dest/extensions/themes" themes tokyo_night catppuccin cyberpunk rose_pine gruvbox nord dracula kanagawa
-  copy_items "$dest/extensions/widgets" widgets logo usage changes style_pack statusline_kit callouts
+  copy_items "$dest/extensions/widgets" widgets usage changes style_pack statusline_kit callouts
   copy_items "$dest/extensions" extensions worklog
+  cp "$DEMOS/logos/$2.py" "$dest/extensions/widgets/"
   cat >"$dest/settings.json" <<'EOF'
 {"provider": "anthropic", "model": "claude-sonnet-5-5", "theme": "tokyo_night",
  "ui": {"prompt_glyph": "λ", "placeholder": "Ask minimal anything · / for commands", "sidebar_width": 40},
- "permissions": {"allow": ["bash(python -m unittest*)"]},
- "extensions": {"settings": {"widgets/logo": {"animate": true, "fps": 12}}}}
+ "permissions": {"allow": ["bash(python -m unittest*)"]}}
 EOF
 }
 
 case "$1" in
-  hero | themes | self_extend)
-    install_look "$H/.minimal"
+  hero)
+    install_look "$H/.minimal" logo_lambda
+    ;;
+  themes)
+    install_look "$H/.minimal" logo_prompt
+    ;;
+  self_extend)
+    install_look "$H/.minimal" logo_ember
     ;;
   before_after)
     echo "$BASE" >"$H/.minimal/settings.json"
-    install_look "$H/minimal-look"
+    install_look "$H/minimal-look" logo_acme
     ;;
   marketplace)
     echo "$BASE" >"$H/.minimal/settings.json"

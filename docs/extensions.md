@@ -174,7 +174,7 @@ def backoff(event):
 | `append_system_prompt(text)`                                        | A paragraph at the end of the system prompt                   |
 | `register_prompt_section(name, text, *, replace=None)`, `remove_prompt_section(name)` | Add, replace or remove a named section of the system prompt ([Prompt sections](#prompt-sections)) |
 | `register_mode(name, *, description, tools=None, exclude_tools=(), system_note="", read_only=False)` | A mode: a restriction on the model's tools ([Modes](#modes)) |
-| `register_provider(name, create, default_model, env_keys=(), description="")` | A model integration: `create()` returns a `Provider` (see the README's "Adding a provider") |
+| `register_provider(name, create, default_model, env_keys=(), description="")` | A model integration: `create()` returns a `Provider` (see [Adding a provider](architecture.md#adding-a-provider)) |
 | `add_provider(spec)`                                                | A ready-made `ProviderSpec`; with `openai_compatible(name, base_url, default_model, *, key_env=None, description="")` it adds one more OpenAI-compatible server (Ollama, OpenRouter, vLLM…) with its own URL and key, next to `openai` and each other. `key_env=None` means no key (a local server). Needs the `openai` package (`mnml-agent[openai]`) |
 | `register_widget(name, create, area="sidebar")`                     | A terminal UI widget ([Widgets](#widgets))                    |
 | `register_status(name, render, side="right")`                       | A status-line segment ([Status segments](#status-segments))   |

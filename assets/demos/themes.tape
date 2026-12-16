@@ -49,3 +49,21 @@ Type "/theme tokyo_night"
 Sleep 300ms
 Enter
 Sleep 2.5s
+
+# A fresh session shows the header logo (the pixel-art prompt) recolouring with each theme.
+Type "/new"
+Sleep 300ms
+Enter
+Sleep 2.5s
+Type "/theme cyberpunk"
+Sleep 300ms
+Enter
+Sleep 2.5s
+Type "/theme rose_pine"
+Sleep 300ms
+Enter
+Sleep 2.5s
+Type "/theme gruvbox"
+Sleep 300ms
+Enter
+Sleep 3s

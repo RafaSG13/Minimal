@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="minimal marketplace" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace">
+  <rect x="1" y="1" width="1278" height="638" rx="24" fill="#111111" stroke="#2a2a2a" stroke-width="2"/>
+  <line x1="170" x2="285" y1="270" y2="270" stroke="#8a8a8a" stroke-width="4" stroke-linecap="square"/>
+  <circle cx="227.5" cy="270" r="12" fill="#8a8a8a"/>
+  <text x="362" y="287" font-size="64" font-weight="700" fill="#ffffff" textLength="500" lengthAdjust="spacing" xml:space="preserve">m i n i m a l</text>
+  <rect class="cursor" x="900" y="235" width="19" height="66" fill="#ffffff"/>
+  <line x1="996" x2="1111" y1="270" y2="270" stroke="#8a8a8a" stroke-width="4" stroke-linecap="square"/>
+  <circle cx="1053.5" cy="270" r="12" fill="#8a8a8a"/>
+  <text x="640" y="362" text-anchor="middle" font-size="28" fill="#8a8a8a">marketplace</text>
+  <text x="640" y="410" text-anchor="middle" font-size="20" fill="#5c5c5c">themes · tools · widgets · extensions — install with /ext</text>
+  <rect x="80" y="520" width="440" height="56" rx="10" fill="#1a1a1a" stroke="#2a2a2a" stroke-width="2"/>
+  <text x="104" y="556" font-size="24"><tspan fill="#5c5c5c">$ </tspan><tspan fill="#d4d4d4">/ext</tspan></text>
+  <text x="1200" y="556" text-anchor="end" font-size="22" fill="#5c5c5c">github.com/RafaSG13/minimal-marketplace</text>
+</svg>

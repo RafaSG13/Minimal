@@ -5,7 +5,7 @@ Set Width 1600
 Set Height 900
 Set Padding 16
 Set Margin 24
-Set MarginFill "#9370f2"
+Set MarginFill "#111111"
 Set BorderRadius 12
 Set WindowBar Colorful
 Set Framerate 24

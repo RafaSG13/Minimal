@@ -1,7 +1,7 @@
 [project]
 name = "mnml-agent"
 dynamic = ["version"]
-description = "Minimal, extensible coding-agent harness"
+description = "A minimal, extensible coding agent for the terminal"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,7 +9,7 @@ authors = [
     { name = "RafaSG13", email = "rafasrrg13@gmail.com" }
 ]
 requires-python = ">=3.11"
-keywords = ["agent", "llm", "cli", "claude", "gemini"]
+keywords = ["agent", "coding-agent", "llm", "cli", "tui", "terminal", "textual", "claude", "anthropic", "gemini", "openai"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -34,6 +34,8 @@ Homepage = "https://github.com/RafaSG13/Minimal"
 Repository = "https://github.com/RafaSG13/Minimal"
 Issues = "https://github.com/RafaSG13/Minimal/issues"
 Marketplace = "https://github.com/RafaSG13/minimal-marketplace"
+Documentation = "https://github.com/RafaSG13/Minimal/tree/main/docs"
+Changelog = "https://github.com/RafaSG13/Minimal/blob/main/CHANGELOG.md"
 
 [project.scripts]
 minimal = "minimal.cli:main"
