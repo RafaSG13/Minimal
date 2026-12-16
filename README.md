@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/mnml-agent/"><img src="https://img.shields.io/pypi/v/mnml-agent?style=flat-square&label=pypi&labelColor=111111&color=2a2a2a" alt="PyPI version"></a>
-  <a href="https://github.com/RafaSG13/Minimal/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RafaSG13/Minimal/ci.yml?branch=main&style=flat-square&label=ci&labelColor=111111" alt="CI status"></a>
-  <a href="https://pypi.org/project/mnml-agent/"><img src="https://img.shields.io/pypi/pyversions/mnml-agent?style=flat-square&labelColor=111111&color=2a2a2a" alt="Supported Python versions"></a>
-  <a href="https://github.com/RafaSG13/Minimal/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2a2a2a?style=flat-square&labelColor=111111" alt="MIT License"></a>
+  <a href="https://pypi.org/project/mnml-agent/"><img src="https://img.shields.io/pypi/v/mnml-agent?style=flat-square&label=pypi&labelColor=111111&color=3a3a3a" alt="PyPI version"></a>
+  <a href="https://github.com/RafaSG13/Minimal/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RafaSG13/Minimal/ci.yml?branch=main&style=flat-square&label=ci&labelColor=111111&color=3a3a3a" alt="CI status"></a>
+  <a href="https://pypi.org/project/mnml-agent/"><img src="https://img.shields.io/pypi/pyversions/mnml-agent?style=flat-square&labelColor=111111&color=3a3a3a" alt="Supported Python versions"></a>
+  <a href="https://github.com/RafaSG13/Minimal/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-3a3a3a?style=flat-square&labelColor=111111" alt="MIT License"></a>
 </p>
 
 <p align="center">
