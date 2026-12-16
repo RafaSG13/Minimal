@@ -12,6 +12,10 @@
   ticks of that marketplace (asking where to install, which updates to take and, for a global install, to confirm the
   scan) and reopens the screen where it was. Ticks are kept while you switch marketplaces. Other frontends keep the
   prompts.
+- New brand: a monochrome wordmark and monogram in `assets/brand/` (described in `docs/brand.md`), a new README, and
+  re-recorded demo GIFs with their own header logos. The README's reference sections moved to `docs/usage.md`,
+  `docs/marketplace.md`, `docs/architecture.md` and `CONTRIBUTING.md`. The PyPI description, keywords and project links
+  changed to match.
 
 ### Fixed
 
