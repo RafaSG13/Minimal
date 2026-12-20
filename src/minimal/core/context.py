@@ -11,6 +11,8 @@ tools, and it is safe to use from the thread running a turn.
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
 import threading
 import time
@@ -43,6 +45,8 @@ from minimal.extensions.registry import (
     styled_lines,
 )
 from minimal.providers.base import Reply, result_text
+from minimal.tools import process
+from minimal.tools.process import ProcessResult
 
 if TYPE_CHECKING:
     from minimal.core.app import App
@@ -197,6 +201,25 @@ class UI:
         if not isinstance(text, str):
             raise ValueError("set_draft: text must be a str")
         self._app.frontend.set_draft(text, append)
+
+    def set_terminal_title(self, text: str | None) -> bool:
+        """Set the terminal window's title; ``None`` gives the user's own title back. API 2.6.
+
+        ``text`` is cleaned to one printable line: control and other non-printable characters become spaces, runs of
+        whitespace collapse to one space and anything over 200 characters is cut to 199 and ``…``. The first call
+        saves the user's title and minimal gives it back on exit (or on a call with ``None``), so an extension need
+        not track it. The title is written to the terminal minimal runs in (the terminal UI, or the plain terminal when
+        stdout is one).
+
+        Returns:
+            Whether the title was written; ``False`` when there is no terminal.
+        """
+        if text is None:
+            return self._app.restore_terminal_title()
+        line = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+        if len(line) > 200:
+            line = line[:199] + "…"
+        return self._app.set_terminal_title(line)
 
 
 class Transcript:
@@ -547,6 +570,62 @@ class Context:
     def check_cancelled(self) -> None:
         """Raise :class:`~minimal.extensions.registry.TurnInterrupted` if the user interrupted (see :attr:`cancelled`)."""
         agent.raise_if_cancelled(self._flag())
+
+    def run_process(
+        self,
+        argv: Sequence[str],
+        *,
+        timeout: float = 120,
+        input: str | None = None,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> ProcessResult:
+        """Run a program and wait for it. API 2.6.
+
+        The program runs as ``bash`` does: in its own process group (all of it is killed on a timeout or an interrupt),
+        with the command wrapper (the ``sandbox`` item) applied and no opt-out, and with minimal's saved provider keys
+        removed from the environment. It blocks until the program exited and closed its pipes, and may be called from
+        any thread. At most 1,000,000 bytes of each stream are kept, decoded as UTF-8 with ``\\r`` mapped to ``\\n``.
+        A non-zero exit is returned, not raised.
+
+        Args:
+            argv: The program and its arguments; no shell is involved (pass ``["/bin/bash", "-c", line]`` for one).
+            timeout: Seconds before the program is killed; a finite number > 0.
+            input: Text written to the program's standard input (UTF-8); with ``None`` it reads ``/dev/null``.
+            cwd: Working directory, relative to :attr:`cwd` (default :attr:`cwd`); it must be an existing folder.
+            env: Variables added to the environment.
+
+        Returns:
+            The exit code and both streams.
+
+        Raises:
+            ValueError: for a bad ``argv``, ``timeout`` or ``cwd``.
+            RuntimeError: if the command wrapper failed; nothing ran.
+            TimeoutError: if the program ran into ``timeout``; it was killed.
+            TurnInterrupted: if the user interrupted (see :attr:`cancelled`) while it ran; it was killed.
+            OSError: if the program cannot be started (for example, it is not installed).
+        """
+        if isinstance(argv, (str, bytes)) or not argv or not all(isinstance(a, str) for a in argv):
+            raise ValueError("run_process: argv must be a non-empty list of strings")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout < math.inf:
+            raise ValueError("run_process: timeout must be a number of seconds > 0")
+        run_cwd = self.cwd if cwd is None else os.path.normpath(os.path.join(self.cwd, os.path.expanduser(cwd)))
+        if not os.path.isdir(run_cwd):
+            raise ValueError(f"run_process: cwd {cwd!r} is not a folder")
+        command = self._wrap_command(list(argv))
+        outcome = process.run(
+            command,
+            cwd=run_cwd,
+            timeout=float(timeout),
+            cancelled=self._flag().is_set,
+            input=None if input is None else input.encode("utf-8"),
+            env=env,
+        )
+        if outcome.stopped == "interrupted":
+            raise TurnInterrupted()
+        if outcome.stopped == "timeout":
+            raise TimeoutError(f"{os.path.basename(argv[0])} timed out after {timeout:g}s")
+        return ProcessResult(outcome.returncode, outcome.stdout, outcome.stderr)
 
     def system_prompt(self) -> str:
         """The system prompt the next turn would send (for the working directory of this ``ctx``, see :attr:`cwd`)."""

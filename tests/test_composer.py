@@ -551,6 +551,44 @@ class NotifyTest(ComposerTestBase):
         self.assertEqual(await self.turn({"ui": {"notify": "bell"}}), [])  # shorter than the default 10 s
         self.assertEqual(await self.turn({"ui": {"notify": "bell", "notify_after": 0}}, focus=True), [])
 
+    async def waiting(self, settings, line="hi", *, focus=None):
+        """The notifications sent while a dialog waits for an answer: a tool's permission prompt, or (``line`` is
+        ``/ask``) a slash command's question."""
+        sent = []
+        write = Reply(
+            content=[{"type": "tool_use", "id": "t1", "name": "write", "input": {"path": "o.txt", "content": "x"}}],
+            stop_reason="tool_use",
+        )
+        self.build(write, text_reply("done"), settings=settings, hold=line == "hi")
+        self.core.registry.register_command("ask", lambda args, ctx: str(ctx.ui.ask("ok?")))
+        app = MinimalTui(Host(self.core))
+        with mock.patch("textual.drivers.headless_driver.HeadlessDriver.write", lambda driver, data: sent.append(data)):
+            async with app.run_test() as pilot:
+                self.composer(app).set_text(line)
+                await pilot.press("enter")
+                if line == "hi":  # the provider holds the first request, so the focus event comes before the dialog
+                    await self.wait_until(pilot, self.provider.started.is_set)
+                    if focus is not None:
+                        app.post_message(events.AppFocus() if focus else events.AppBlur())
+                        await pilot.pause(0.1)
+                    self.provider.release.set()
+                await self.wait_until(pilot, lambda: len(app.screen_stack) > 1)
+                await pilot.pause(0.2)  # the notice is written right after the screen is pushed
+                before = len(sent)
+                await pilot.press("escape")  # deny
+                await self.wait_until(pilot, lambda: not app.busy)
+        return [s for s in sent[:before] if s == "\a" or s.startswith("\x1b]9;")]
+
+    async def test_a_dialog_waiting_during_a_turn_notifies_while_the_terminal_is_in_the_background(self):
+        self.assertEqual(await self.waiting({"ui": {"notify": "bell"}}), ["\a"])  # no notify_after: even a short turn
+        osc = await self.waiting({"ui": {"notify": "osc9"}}, focus=False)
+        self.assertEqual(osc, ["\x1b]9;minimal: waiting for your answer\x07"])
+
+    async def test_a_waiting_dialog_does_not_notify_when_off_focused_or_opened_by_a_slash_command(self):
+        self.assertEqual(await self.waiting({}), [])
+        self.assertEqual(await self.waiting({"ui": {"notify": "bell"}}, focus=True), [])
+        self.assertEqual(await self.waiting({"ui": {"notify": "bell"}}, "/ask"), [])
+
     def test_invalid_ui_settings_are_dropped_with_an_error(self):
         path = self.tmp / "settings.json"
         path.write_text(json.dumps({"ui": {"notify": "loud", "history_size": -1, "composer_max_lines": 4}}))

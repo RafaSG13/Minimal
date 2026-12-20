@@ -227,6 +227,12 @@ def build_system_prompt(registry: Registry, cwd: str, settings: config.Settings,
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
+TITLE_PUSH = "\x1b[22;0t"
+"""Escape sequence that saves the terminal's window title on its stack."""
+
+TITLE_POP = "\x1b[23;0t"
+"""Escape sequence that restores the title saved by :data:`TITLE_PUSH`."""
+
 
 def _visible(text: str) -> str:
     """``text`` with control characters (all but tab and newline) written as ``\\xNN``.
@@ -375,6 +381,10 @@ class Frontend(Protocol):
         """Switch to the colour theme ``name`` (``ctx.set_theme``); return whether the frontend has it and switched.
         API 2.4. The frontend announces the change (:meth:`App.theme_changed`) like any other switch."""
 
+    def terminal_write(self, data: str) -> bool:
+        """Write escape sequences to the user's terminal; ``False`` if there is none. May be called from any
+        thread. API 2.6."""
+
     def progress(self, text: str | None) -> None:
         """Transient progress text of the tool or command running (:meth:`~minimal.core.context.Context.progress`):
         show it next to the working indicator; ``None`` clears it. May be called from any thread, often.
@@ -414,6 +424,21 @@ class Frontend(Protocol):
 
 class ExitRepl(Exception):
     """Raised by a command (``/exit``) to quit the interactive UI."""
+
+
+def console_terminal_write(data: str) -> bool:
+    """Write ``data`` to the real terminal when there is one: ``sys.__stdout__`` is a tty and nothing has replaced
+    ``sys.stdout`` (while the UI runs, stdout is Textual's capture, so this cannot write into the middle of its output).
+
+    Returns:
+        Whether ``data`` was written.
+    """
+    stream = sys.__stdout__
+    if stream is None or sys.stdout is not stream or not stream.isatty():
+        return False
+    stream.write(data)
+    stream.flush()
+    return True
 
 
 class ConsoleFrontend:
@@ -601,6 +626,10 @@ class ConsoleFrontend:
         """A console has no themes: ``False``."""
         return False
 
+    def terminal_write(self, data: str) -> bool:
+        """Write to the terminal when stdout is one (:func:`console_terminal_write`)."""
+        return console_terminal_write(data)
+
     def progress(self, text: str | None) -> None:
         """A dimmed line on stderr (only when it is a terminal) each time the text changes; ``None`` only forgets it."""
         if text is not None and text != self._progress and sys.stderr.isatty():
@@ -673,6 +702,7 @@ class App:
         self.extension_problems: list[str] = []
         self.untrusted: ProjectSnapshot | None = None
         self.cancelled = CancelEvent()
+        self._title_saved = False
         self.agents = Agents(self.cancelled)
         self.mode: str | None = None
         self._mode_lock = threading.Lock()
@@ -851,8 +881,30 @@ class App:
             self.registry.emit("shutdown", {"ctx": self.context})
             self.stop_git()
             self.registry.dispose()
+            try:
+                self.restore_terminal_title()  # after the disposers: it also restores a title they set last
+            except OSError:
+                pass
         finally:
             self.session.unlock()
+
+    def set_terminal_title(self, title: str) -> bool:
+        """Set the terminal's window title to ``title`` (already one clean line), saving the user's title first.
+
+        Returns:
+            Whether the frontend wrote it (``False``: no terminal).
+        """
+        written = self.frontend.terminal_write(("" if self._title_saved else TITLE_PUSH) + f"\x1b]0;{title}\x07")
+        if written:
+            self._title_saved = True
+        return written
+
+    def restore_terminal_title(self) -> bool:
+        """Give the terminal's title back to the user; ``False`` if :meth:`set_terminal_title` did not set one."""
+        if not self._title_saved:
+            return False
+        self._title_saved = False
+        return self.frontend.terminal_write(TITLE_POP)
 
     def available_models(self) -> tuple[list[str], str | None]:
         """The models the current provider offers, queried from its API, and why the query failed (``None`` if it did not).

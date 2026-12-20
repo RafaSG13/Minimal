@@ -127,7 +127,7 @@ Every `@path` in a sent message that names a text file inside the working direct
 
 The prompt stays usable while a turn runs: a message sent meanwhile is shown dimmed above it as `queued: …` and sent when the turn ends, through the same queue as `ctx.queue_user_message`; `Esc` still interrupts the turn and the queued message goes out after it. A `/command` typed meanwhile is refused with a notice and kept in the prompt.
 
-With `ui.notify` set to `bell` or `osc9`, a turn that took longer than `ui.notify_after` seconds (default 10) rings the bell or sends a desktop notification when it ends while the terminal is in the background. A terminal that does not report focus changes is notified every time.
+With `ui.notify` set to `bell` or `osc9`, a turn that took longer than `ui.notify_after` seconds (default 10) rings the bell or sends a desktop notification when it ends while the terminal is in the background. A terminal that does not report focus changes is notified every time. The same notification fires when a dialog (a permission prompt, a question from a tool) opens during a turn while the terminal is in the background, whatever the turn's length.
 
 ### Environment
 
