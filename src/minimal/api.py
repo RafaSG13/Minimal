@@ -72,6 +72,7 @@ from minimal.extensions.registry import (
 from minimal.providers.anthropic import AnthropicProvider
 from minimal.providers.base import IMAGE_TYPES, Provider, ProviderSpec, Reply, Usage, image_block, result_text
 from minimal.providers.openai import openai_compatible
+from minimal.tools.process import ProcessResult
 from minimal.tools.search import glob_regex
 
 from minimal import glyphs
@@ -86,7 +87,7 @@ __all__ = [
     "THEME_COLORS", "UI", "USER_DENIED", "WIDGET_AREAS",
     "AfterResponseEvent", "AgentEndEvent", "AgentInfo", "AgentResult", "AgentStartEvent", "AnthropicProvider",
     "BeforeRequestEvent", "Context", "ContextSettings", "CssSpec", "Extension", "GitInfo", "KeyInfo", "KeybindingSpec", "LogoSpec",
-    "ModeChangeEvent", "ModeSpec", "NotifyEvent", "PanelSpec", "PromptText", "Provider",
+    "ModeChangeEvent", "ModeSpec", "NotifyEvent", "PanelSpec", "ProcessResult", "PromptText", "Provider",
     "ProviderErrorEvent", "ProviderSpec", "RendererSpec", "Reply", "SessionInfo", "SessionStartEvent", "SessionSwitchEvent",
     "SettingsSpec", "ShutdownEvent", "ThemeChangeEvent", "ThemeInfo", "Tool",
     "ToolCallEvent", "ToolResultEvent", "Transcript", "TurnEndEvent", "TurnInterrupted", "TurnStartEvent", "Usage", "UsageTotals",
