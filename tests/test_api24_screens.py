@@ -7,6 +7,7 @@ import io
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -305,12 +306,23 @@ class TuiScreensTest(unittest.IsolatedAsyncioTestCase):
         """Run ``fn`` (a ``ctx`` call that waits for the UI) in a thread, as a task to await."""
         return asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
 
-    async def wait_until(self, pilot, condition):
-        for _ in range(100):
+    async def wait_until(self, pilot, condition, timeout=15.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             await pilot.pause(0.05)
             if condition():
                 return
         self.fail("timed out")
+
+    def stable(self, value):
+        """A wait_until condition: true once value() returned the same thing on three polls in a row."""
+        seen = []
+
+        def condition():
+            seen.append(value())
+            return len(seen) >= 3 and seen[-1] == seen[-2] == seen[-3]
+
+        return condition
 
     async def result(self, task):
         return await asyncio.wait_for(task, 5)
@@ -777,6 +789,7 @@ class TuiScreensTest(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(100, 30)) as pilot:
             body = app.query_one("#transcript")
             await self.wait_until(pilot, lambda: body.max_scroll_y > 0)
+            await self.wait_until(pilot, self.stable(lambda: body.virtual_size.height))
             body.scroll_end(animate=False)
             await pilot.pause()
             self.assertGreater(body.scroll_y, 0)

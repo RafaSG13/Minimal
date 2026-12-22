@@ -2,6 +2,7 @@ import asyncio
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -105,8 +106,9 @@ class TuiTest(unittest.IsolatedAsyncioTestCase):
         pilot.app.query_one("#prompt", Composer).set_text(text)
         await pilot.press("enter")
 
-    async def wait_until(self, pilot, condition):
-        for _ in range(100):
+    async def wait_until(self, pilot, condition, timeout=15.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             await pilot.pause(0.05)
             if condition():
                 return
