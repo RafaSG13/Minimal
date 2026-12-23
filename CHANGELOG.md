@@ -2,7 +2,26 @@
 
 ## Unreleased
 
+### Added
+
+- `ctx.run_process(argv, *, timeout=120, input=None, cwd=None, env=None)` and `minimal.api.ProcessResult` (API 2.6):
+  run a program and get its exit code, stdout and stderr, with the process group killed on a timeout or an interrupt,
+  the command wrapper (the `sandbox` item) applied and minimal's saved provider keys kept out of its environment.
+  `bash` and `run_process` share one runner (`minimal.tools.process`). Raises `TimeoutError` on a timeout and
+  `TurnInterrupted` on an interrupt.
+- `ctx.ui.set_terminal_title(text)` (API 2.6): sets the terminal window's title, saves the user's title on the first
+  call and gives it back on exit (or with `None`). `Frontend` has a new `terminal_write(data)` method.
+
 ### Changed
+
+- `ui.notify` also rings the bell or sends the OSC 9 notification when a dialog (a permission prompt, a question from
+  a tool) opens during a turn while the terminal is in the background: the agent is waiting for the answer.
+- `register_tool` may be called after `register` returned, from any thread (API 2.6): the tool is offered from the next
+  model request. After a `/reload` or exit, the old extension's `register_tool` raises `RuntimeError`.
+- A `before_request` handler's `messages` is documented as a view for one request (API 2.6): the history is not
+  changed and the handler returns its view on every request. Raising `TurnInterrupted` stops the turn before the
+  request is sent.
+- The extension API is no longer frozen: additions bump the minor API version and regenerate the pinned surface.
 
 - `/ext` in the terminal UI opens a full screen instead of a chain of dialogs. The marketplaces are a list (add one
   with `a`, remove a saved one with `d`); enter opens one, and esc goes back to the list to pick another without
