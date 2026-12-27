@@ -52,7 +52,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # A release must not depend on macOS runner capacity (jobs were repeatedly "not acquired"): on a tag only
+        # ubuntu runs here; the daily schedule and on-demand runs keep macOS.
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
         python-version: ["3.13"]
     steps:
       - uses: actions/checkout@v7
