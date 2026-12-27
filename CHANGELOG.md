@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## Unreleased
 
 ### Added
 
@@ -22,6 +22,10 @@
   changed and the handler returns its view on every request. Raising `TurnInterrupted` stops the turn before the
   request is sent.
 - The extension API is no longer frozen: additions bump the minor API version and regenerate the pinned surface.
+
+## 1.0.0
+
+### Changed
 
 - `/ext` in the terminal UI opens a full screen instead of a chain of dialogs. The marketplaces are a list (add one
   with `a`, remove a saved one with `d`); enter opens one, and esc goes back to the list to pick another without
