@@ -1,6 +1,7 @@
-"""The public surface of :mod:`minimal.api` is pinned: the extension API is frozen at 2.5 until minimal 1.0.0.
+"""The public surface of :mod:`minimal.api` is pinned: a change needs an ``API_VERSION`` bump
+(docs/extensions.md, 'Changing the API') and ``PINNED_API_WRITE=1`` to regenerate the golden file.
 
-After an approved API change, regenerate the snapshot:
+Regenerate the snapshot:
 ``PINNED_API_WRITE=1 uv run python -m unittest tests.test_api_surface``.
 """
 
@@ -21,8 +22,8 @@ from minimal import api
 GOLDEN = Path(__file__).with_name("golden") / "api_surface.txt"
 """One line per public name of ``minimal.api`` and per public member of the classes and modules it exports."""
 
-FROZEN = (
-    "minimal.api is frozen at API 2.5 until minimal 1.0.0 (docs/extensions.md, 'Changing the API'). "
+PINNED = (
+    "minimal.api changes only with an API_VERSION bump (docs/extensions.md, 'Changing the API'). "
     "If this change was approved, regenerate tests/golden/api_surface.txt with PINNED_API_WRITE=1."
 )
 
@@ -135,15 +136,15 @@ def describe() -> str:
 
 
 class ApiSurfaceTest(unittest.TestCase):
-    """minimal.api does not change while the API is frozen."""
+    """minimal.api changes only with an API_VERSION bump."""
 
-    def test_public_api_matches_the_frozen_snapshot(self):
+    def test_public_api_matches_the_pinned_snapshot(self):
         surface = describe()
         if os.environ.get("PINNED_API_WRITE"):
             GOLDEN.parent.mkdir(exist_ok=True)
             GOLDEN.write_text(surface, encoding="utf-8")
         self.maxDiff = None
-        self.assertEqual(surface, GOLDEN.read_text(encoding="utf-8"), FROZEN)
+        self.assertEqual(surface, GOLDEN.read_text(encoding="utf-8"), PINNED)
 
     def test_every_exported_name_resolves_and_none_was_removed(self):
         for name in api.__all__:

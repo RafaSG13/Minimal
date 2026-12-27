@@ -53,7 +53,7 @@ from minimal.ui.tui import theme
 from minimal.ui.tui.composer import Composer, ComposerPanel, QueuedView, ui_setting
 from minimal.ui.tui.frontend import TuiFrontend, theme_command
 from minimal.ui.tui.markdown import RenderedFence, TranscriptMarkdown
-from minimal.ui.tui.notify import DEFAULT_AFTER, sequence
+from minimal.ui.tui.notify import DEFAULT_AFTER, sequence, waiting_sequence
 from minimal.ui.tui.palette import SlashCommands, needs_args
 from minimal.ui.tui.widgets import PREVIEW_LINES, Header, PanelView, Section, ToolBlock, to_content
 
@@ -1110,10 +1110,21 @@ class MinimalTui(TextualApp):
             return
         self.write_terminal(sequence(mode, elapsed))
 
-    def write_terminal(self, data: str) -> None:
-        """Write escape sequences straight to the terminal through Textual's driver."""
-        if self._driver is not None:
-            self._driver.write(data)
+    def notify_waiting(self) -> None:
+        """Ring the bell or send the OSC 9 notification (``ui.notify``) because a dialog just opened during a turn and
+        the terminal is in the background: the agent is blocked until the user answers. ``ui.notify_after`` does not
+        apply. Slash-command dialogs do not notify."""
+        mode = ui_setting(self.host, "notify", "off")
+        if mode == "off" or not self.in_turn or (self.focus_reported and self.app_focus):
+            return
+        self.write_terminal(waiting_sequence(mode))
+
+    def write_terminal(self, data: str) -> bool:
+        """Write escape sequences straight to the terminal through Textual's driver; ``False`` without a driver."""
+        if self._driver is None:
+            return False
+        self._driver.write(data)
+        return True
 
     def submit_queued(self) -> None:
         """Send the next queued message (the user's, or an extension's with ``ctx.queue_user_message``), unless a

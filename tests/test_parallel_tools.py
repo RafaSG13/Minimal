@@ -261,7 +261,7 @@ class BuiltinReadOnlyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "read_only must be a bool"):
             registry.register_tool("b", lambda i, c: "", read_only="yes")
         ext = Extension.__new__(Extension)
-        ext._registry = registry
+        ext._registry, ext._unloaded = registry, False
         ext.tool("c", read_only=True)(lambda i, c: "")
         ext.tool("d")(lambda i, c: "")
         self.assertEqual((registry.tools["c"].read_only, registry.tools["d"].read_only), (True, False))

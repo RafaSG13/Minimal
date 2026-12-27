@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, cast
 from textual.content import Content
 from textual.screen import ModalScreen
 
-from minimal.core.app import ConsoleFrontend
+from minimal.core.app import ConsoleFrontend, console_terminal_write
 from minimal.extensions.registry import CommandRun
 from minimal.ui.ext_browse import ExtBrowseResult, ExtBrowseState
 from minimal.ui.tui.ext_screen import ExtensionsScreen
@@ -86,6 +86,12 @@ class TuiFrontend:
             return False
         self._on_ui(setattr, self.tui, "theme", name)
         return True
+
+    def terminal_write(self, data: str) -> bool:
+        """Write ``data`` to the terminal through Textual's driver while the UI runs, else to the real terminal."""
+        if self.tui.is_running:
+            return bool(self._get(lambda: self.tui.write_terminal(data)))
+        return console_terminal_write(data)  # the UI has exited by the time App.shutdown runs
 
     def copy_text(self, text: str) -> bool:
         """Put ``text`` on the clipboard through the terminal (OSC 52); ``/copy`` calls it. The TUI's own, like :meth:`themes`."""
@@ -165,6 +171,7 @@ class TuiFrontend:
             screen = make(dismiss)
             shown.append(screen)
             await self.tui.push_screen(screen, callback=on_done)
+            self.tui.notify_waiting()
 
         self.tui.pending_modals.add(done)
         try:

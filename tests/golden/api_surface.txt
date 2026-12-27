@@ -1,5 +1,5 @@
 AGENT_STATUSES = ('running', 'done', 'interrupted', 'error', 'max_turns')
-API_VERSION = '2.5'
+API_VERSION = '2.6'
 AfterResponseEvent class(dict)
 AfterResponseEvent.ctx: Any
 AfterResponseEvent.reply: Reply
@@ -102,6 +102,7 @@ Context.reload def(self) -> 'str'
 Context.run_agent def(self, prompt: 'str', *, system_note: 'str' = '', exclude_tools: 'Iterable[str]' = (), name: 'str | None' = None, system: 'str | None' = None, tools: 'Iterable[str] | None' = None, model: 'str | None' = None, provider: 'str | None' = None, max_turns: 'int | None' = None, cwd: 'str | None' = None, reasoning_effort: 'str | None' = None, mentions: 'bool' = False) -> 'str'
 Context.run_agent_result def(self, prompt: 'str', *, system_note: 'str' = '', exclude_tools: 'Iterable[str]' = (), name: 'str | None' = None, system: 'str | None' = None, tools: 'Iterable[str] | None' = None, model: 'str | None' = None, provider: 'str | None' = None, max_turns: 'int | None' = None, cwd: 'str | None' = None, reasoning_effort: 'str | None' = None, mentions: 'bool' = False) -> 'AgentResult'
 Context.run_command def(self, line: 'str', *, builtin: 'bool' = False) -> 'None'
+Context.run_process def(self, argv: 'Sequence[str]', *, timeout: 'float' = 120, input: 'str | None' = None, cwd: 'str | None' = None, env: 'Mapping[str, str] | None' = None) -> 'ProcessResult'
 Context.session_id property
 Context.session_info def(self, session_id: 'str | None' = None) -> 'SessionInfo'
 Context.sessions def(self, *, all_projects: 'bool' = False) -> 'list[str]'
@@ -225,6 +226,10 @@ PanelSpec.interval: float = 0.0
 PanelSpec.order: int = 0
 PanelSpec.title: str | None = None
 PanelSpec.collapsible: bool = False
+ProcessResult class(object)
+ProcessResult.returncode: int
+ProcessResult.stdout: str
+ProcessResult.stderr: str
 PromptText = str | collections.abc.Callable[[typing.Any], 'str | None']
 Provider class(Protocol)
 Provider.list_models def(self) -> 'list[str]'
@@ -347,6 +352,7 @@ UI.overlay def(self, content: 'Any', title: 'str' = '', *, timeout: 'float | Non
 UI.pick def(self, title: 'str', items: 'Sequence[tuple[str, ...]]', *, preview: 'Callable[[str], str] | None' = None, on_highlight: 'Callable[[str], Any] | None' = None, filter: 'bool' = True, timeout: 'float | None' = None) -> 'str | None'
 UI.screen def(self, factory: 'Callable[[Callable[[Any], None]], Any]', *, timeout: 'float | None' = None) -> 'Any'
 UI.set_draft def(self, text: 'str', *, append: 'bool' = False) -> 'None'
+UI.set_terminal_title def(self, text: 'str | None') -> 'bool'
 USER_DENIED = 'the user denied the execution'
 Usage class(object)
 Usage.input_tokens: int = 0

@@ -118,6 +118,11 @@ class BeforeRequestEvent(TypedDict):
     Return any of ``{"messages": list, "system": str, "tools": list}`` to send that instead, for
     this request only (the history does not change), and ``{"options": dict}`` to add request options
     (``max_tokens``, ``temperature``). Do not mutate the payload; return copies.
+
+    ``messages`` returned by a handler is a view for this one request: the session history is not changed, the next
+    request starts from the real history again, and the handler must return its view on every request (API 2.6
+    guarantees this). Raise :class:`~minimal.extensions.registry.TurnInterrupted` to stop the turn before the request
+    is sent.
     """
 
     ctx: Any
@@ -276,6 +281,12 @@ class Extension:
         self._settings: Mapping[str, Any] = types.MappingProxyType({})
         self._declared = False
         self._registered = False
+        self._unloaded = False
+        registry.on_dispose(self._mark_unloaded)  # registered first, so it runs last: after the extension's own disposers
+
+    def _mark_unloaded(self) -> None:
+        """Called when the registry is disposed (a ``/reload`` or exit): this extension's registrations are gone."""
+        self._unloaded = True
 
     def _finish_register(self) -> None:
         """Called by the loader when ``register`` returned: :attr:`ctx` is available from now on."""
@@ -391,7 +402,18 @@ class Extension:
         ``read_only`` (API 2.3) says the tool changes nothing and is thread-safe, so calls to it may run concurrently
         with each other (see :attr:`~minimal.extensions.registry.Tool.read_only`). API 2.4: it may be a callable
         ``read_only(input, ctx) -> bool`` deciding per call, like ``confirm``.
+
+        May be called after ``register`` returned, from any thread (API 2.6): the tool is offered from the next model
+        request. A ``/reload`` drops it like every tool, so ``register`` must register it again. Iterate
+        ``list(ctx.tools)``, not ``ctx.tools`` itself, in code that can run while another thread registers.
+
+        Raises:
+            RuntimeError: if this extension was unloaded (``/reload`` or exit): stop background work in ``on_dispose``.
         """
+        if self._unloaded:
+            raise RuntimeError(
+                f"register_tool: {self._id} was unloaded (/reload or exit); stop background work in on_dispose"
+            )
         self._registry.register_tool(name, run, description, input_schema, confirm, subject_key, read_only)
 
     def register_command(
