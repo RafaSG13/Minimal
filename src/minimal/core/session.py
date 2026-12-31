@@ -4,8 +4,8 @@ Each session is a JSONL file in ``~/.minimal/sessions/<id>.jsonl``. Its first
 line is a header, ``{"type": "session", "cwd": "<project directory>"}``, which
 tells which project the conversation belongs to (plus ``title`` and ``parent``
 when set); then comes one message per line. Files are only ever appended to
-(only setting a title or cutting the history rewrites the file, atomically), so saving after each turn is cheap
-and a crash loses at most the turn in progress, and at most leaves a cut-off
+(only setting a title or cutting the history rewrites the file, atomically), so saving during a turn is cheap:
+a crash loses at most the last reply and its tool calls, and at most leaves a cut-off
 last line, which opening ignores and the next save removes.
 
 A minimal that continues a session holds ``<id>.lock`` (:meth:`Session.lock`),
@@ -68,7 +68,8 @@ def _has_tool_use(message: dict) -> bool:
     )
 
 
-def _only_tool_results(message: dict) -> bool:
+def only_tool_results(message: dict) -> bool:
+    """Whether ``message`` carries tool output and nothing the user wrote."""
     content = message.get("content")
     return (
         isinstance(content, list)
@@ -79,7 +80,7 @@ def _only_tool_results(message: dict) -> bool:
 
 def user_prompts(messages: list[dict]) -> list[int]:
     """Indexes of the messages the user wrote (not the ``tool_result`` messages that carry tool output), oldest first."""
-    return [i for i, m in enumerate(messages) if m.get("role") == "user" and not _only_tool_results(m)]
+    return [i for i, m in enumerate(messages) if m.get("role") == "user" and not only_tool_results(m)]
 
 
 def prompt_text(message: dict) -> str:
@@ -176,12 +177,13 @@ class Session:
             os.truncate(self.file, self.torn_at)
             self.torn_at = None
 
-    def save(self) -> None:
+    def save(self, end: int | None = None) -> None:
         """Append the messages added since the last save to the file (a new file starts with its header).
 
+        With ``end``, only those of ``messages[:end]``: the ones after it may still change or lack their tool results.
         A cut-off last line (see :attr:`torn_at`) is removed first, so the file stays valid.
         """
-        pending = self.messages[self.persisted :]
+        pending = self.messages[self.persisted : end]
         if pending:
             self._drop_torn_line()
             new = not self.file.exists() or self.file.stat().st_size == 0
@@ -191,7 +193,7 @@ class Session:
                     f.write(self._header())
                 for message in pending:
                     f.write(json.dumps(message, ensure_ascii=False) + "\n")
-        self.persisted = len(self.messages)
+        self.persisted = len(self.messages) if end is None else max(self.persisted, end)
 
     def _rewrite(self) -> None:
         """Replace the file (atomically) with the header and every message."""
@@ -452,7 +454,7 @@ def _scan(file: Path) -> tuple[dict, str, int]:
                 header = record  # type: ignore[assignment]
                 continue
             count += 1
-            if not preview and isinstance(record, dict) and record.get("role") == "user" and not _only_tool_results(record):
+            if not preview and isinstance(record, dict) and record.get("role") == "user" and not only_tool_results(record):
                 preview = " ".join(prompt_text(record).split())[:_PREVIEW_CHARS]
     if last and not last.endswith(b"\n"):  # a cut-off last line is not a message
         try:

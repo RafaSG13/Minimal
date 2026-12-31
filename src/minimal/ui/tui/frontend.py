@@ -47,13 +47,20 @@ class TuiFrontend:
         self.tui = tui
 
     def _on_ui(self, fn: Callable[..., Any], *args: Any) -> Any:
-        """Run ``fn`` on the UI thread and wait for it (including any awaitable it returns)."""
+        """Run ``fn`` on the UI thread, after the streamed text that is still to be drawn, and wait for it (including
+        any awaitable it returns)."""
         if threading.get_ident() == self.tui.ui_thread:
             result = fn(*args)
             if inspect.isawaitable(result):
                 self.tui.call_next(lambda: result)
             return None
-        return self.tui.call_from_thread(fn, *args)
+
+        async def in_order() -> Any:
+            await self.tui.drain_text()
+            result = fn(*args)
+            return await result if inspect.isawaitable(result) else result
+
+        return self.tui.call_from_thread(in_order)
 
     def _get(self, fn: Callable[[], Any]) -> Any:
         """Run ``fn`` on the UI thread and return what it returns (unlike :meth:`_on_ui`, which drops it there)."""
@@ -62,7 +69,7 @@ class TuiFrontend:
         return self.tui.call_from_thread(fn)
 
     def text(self, chunk: str) -> None:
-        self._on_ui(self.tui.append_text, chunk)
+        self.tui.queue_text(chunk)
 
     def tool_call(self, call: dict) -> None:
         self._on_ui(self.tui.show_tool_call, call)

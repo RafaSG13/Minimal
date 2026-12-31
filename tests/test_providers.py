@@ -153,7 +153,21 @@ class AnthropicRequestTest(unittest.TestCase):
         sent, client = self.capture()
         AnthropicProvider(client=client).stream(model="m", system="s", messages=HISTORY, tools=[], on_text=None)
         self.assertTrue(all(set(m) == {"role", "content"} for m in sent["messages"]))
-        self.assertEqual(sent["system"], "s")
+        self.assertEqual(sent["system"], [{"type": "text", "text": "s", "cache_control": {"type": "ephemeral"}}])
+
+    def test_an_empty_system_prompt_sends_no_text_block(self):
+        sent, client = self.capture()
+        AnthropicProvider(client=client).stream(model="m", system="", messages=HISTORY, tools=[], on_text=None)
+        self.assertEqual(sent["system"], [])
+
+    def test_the_client_is_made_once_on_first_use(self):
+        with mock.patch("anthropic.Anthropic") as make:
+            provider = AnthropicProvider()
+            make.assert_not_called()
+            self.assertIs(provider.client, provider.client)
+            make.assert_called_once_with()
+        with self.assertRaises(AttributeError):
+            provider.nope
 
     def test_identity_is_sent_as_its_own_first_system_block(self):
         class Subclass(AnthropicProvider):
@@ -161,7 +175,10 @@ class AnthropicRequestTest(unittest.TestCase):
 
         sent, client = self.capture()
         Subclass(client=client).stream(model="m", system="s", messages=HISTORY, tools=[], on_text=None)
-        self.assertEqual(sent["system"], [{"type": "text", "text": "Who I am."}, {"type": "text", "text": "s"}])
+        self.assertEqual(sent["system"], [
+                {"type": "text", "text": "Who I am."},
+                {"type": "text", "text": "s", "cache_control": {"type": "ephemeral"}},
+            ])
 
     def test_usage_counts_cached_tokens_as_input(self):
         usage = NS(input_tokens=10, output_tokens=5, cache_read_input_tokens=100, cache_creation_input_tokens=None)
