@@ -271,8 +271,17 @@ def _edits(input: dict) -> list[dict]:
 def _snippet(before: str, after: str) -> str:
     """The changed lines of ``after`` with :data:`SNIPPET_CONTEXT` lines around them, numbered like ``read``."""
     old, new = before.split("\n"), after.split("\n")
+    # The matcher is quadratic on repeated lines: give it only what lies between the first and the last change.
+    start, shortest = 0, min(len(old), len(new))
+    while start < shortest and old[start] == new[start]:
+        start += 1
+    end = 0
+    while end < shortest - start and old[-1 - end] == new[-1 - end]:
+        end += 1
+    changed = difflib.SequenceMatcher(None, old[start : len(old) - end], new[start : len(new) - end], autojunk=False)
     shown: set[int] = set()
-    for tag, _, _, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+    for tag, _, _, j1, j2 in changed.get_opcodes():
+        j1, j2 = j1 + start, j2 + start
         if tag != "equal":
             # A pure deletion (j1 == j2) still shows the lines around where it was.
             shown.update(range(max(0, j1 - SNIPPET_CONTEXT), min(len(new), max(j2, j1 + 1) + SNIPPET_CONTEXT)))

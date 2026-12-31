@@ -160,6 +160,44 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(self.run_tool("glob", pattern="*.rs"), "No files found")
         self.assertEqual(self.run_tool("glob", pattern="*.py", path="src/sub"), "src/sub/b.py")
 
+    def test_grep_finds_what_a_line_by_line_search_finds(self):
+        """The shortcuts of grep (literals that rule a file out, whole files in memory) change no result."""
+        texts = {
+            "a.txt": "def foo(x):\r\n    return a+b\r\n\r\nend",
+            "b.txt": "colour = 1\ncolor = 2\n\nab\nabbb\n",
+            "c.txt": "caf\u00e9 a.b\n$HOME [x] {y}\nback\\slash\n",
+            "d.txt": "",
+        }
+        for name, text in texts.items():
+            (Path(self.cwd) / name).write_bytes(text.encode())
+        patterns = (
+            r"foo", r"foo\(", r"def \w+", r"^end$", r"$", r"^$", r"colou?r", r"ab*$", r"ab+", r"a\+b", r"zz|foo", r"foo|", r"zz|yy",
+            r"(foo|end)", r"[xy]\]", r"b{3}", r"\bend\b", r"caf\u00e9", r"a\.b", r"back\\slash", r"\$HOME", r"x*", r"\x66oo", r"b+?$",
+            r"r.*1", r"\Aab\Z", r"foo.?.?.?.?.?.?end",
+        )  # fmt: skip
+        for pattern in patterns:
+            expected = [
+                f"{name}:{n}:{line.removesuffix(chr(13))}"
+                for name, text in texts.items()
+                for n, line in enumerate(text.removesuffix("\n").split("\n") if text else [], 1)
+                if re.search(pattern, line.removesuffix("\r"))
+            ]
+            with self.subTest(pattern=pattern):
+                self.assertEqual(self.run_tool("grep", pattern=pattern), "\n".join(expected) or "No matches")
+
+    def test_edit_shows_only_the_changed_lines_of_a_long_file(self):
+        file = Path(self.cwd) / "long.txt"
+        file.write_text("}\n" * 3000 + "first\n" + "}\n" * 10 + "last\n" + "}\n" * 3000)
+        out = self.run_tool(
+            "edit",
+            path="long.txt",
+            edits=[{"old_string": "first", "new_string": "1st"}, {"old_string": "last\n", "new_string": ""}],
+        )
+        self.assertEqual(
+            out.partition("\n")[2],
+            "2999\t}\n3000\t}\n3001\t1st\n3002\t}\n3003\t}\n...\n3010\t}\n3011\t}\n3012\t}\n3013\t}\n3014\t}",
+        )
+
     def test_search_tools_respect_gitignore(self):
         if shutil.which("git") is None:
             self.skipTest("git not installed")
@@ -564,6 +602,38 @@ class FailedTurnTest(unittest.TestCase):
     def test_error_before_any_reply_discards_the_turn_so_the_prompt_can_be_resent(self):
         self.run_turn([RuntimeError("401")])
         self.assertEqual(self.app.messages, [])
+
+    def test_a_turn_is_saved_while_it_runs_and_goes_on_after_a_crash(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(session_mod, "SESSIONS_DIR", Path(tmp)):
+            on_disk = []
+            call = Reply(content=[{"type": "tool_use", "id": "c", "name": "look", "input": {}}], stop_reason="tool_use")
+            last = Reply(content=[{"type": "text", "text": "done"}], stop_reason="end_turn")
+            registry = Registry()
+
+            def look(input, ctx):
+                on_disk.append(len(session_mod.open_session("x").messages))
+                return "seen"
+
+            app = App(registry=registry, session=session_mod.open_session("x"), cwd=tmp, auto_approve=True)
+            registry.register_tool("look", look, "")
+            app.provider, app.model = FakeProvider([call, call, last]), "m"
+            with contextlib.redirect_stdout(io.StringIO()):
+                app.run_turn("go")
+            self.assertEqual(on_disk, [1, 3])  # each time everything but the reply whose call is running
+            self.assertEqual(session_mod.open_session("x").messages, app.messages)
+
+            # What a process killed during the second call leaves: the history ends with the first call's result.
+            died = session_mod.open_session("y")
+            died.messages += app.messages[:3]
+            died.save()
+            again = App(registry=Registry(), session=session_mod.open_session("y"), cwd=tmp, auto_approve=True)
+            again.provider, again.model = FakeProvider([last]), "m"
+            with contextlib.redirect_stdout(io.StringIO()):
+                again.run_turn("continue")
+            self.assertEqual([m["role"] for m in again.messages], ["user", "assistant", "user", "assistant", "user", "assistant"])
+            self.assertEqual(
+                again.messages[3]["content"][0]["text"], "[turn interrupted: minimal exited before it ended]"
+            )
 
     def test_interrupt_after_a_complete_answer_keeps_it_without_a_note(self):
         def interrupt(event):  # what an extension does at turn_end, e.g. an interrupted compaction

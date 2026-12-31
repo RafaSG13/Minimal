@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from minimal.extensions.registry import Tool, TurnInterrupted
-from minimal.tools.common import clip, outside_workspace, readable_without_asking, resolve_path
+from minimal.tools.common import clip, free_roots, outside_workspace, resolve_path
 
 GREP_LIMIT = 200
 """Most matching lines :func:`grep` returns."""
@@ -19,20 +19,47 @@ _LINE_CHARS = 300  # grep output lines are cut to this length (minified files)
 _SKIP_DIRS = frozenset({"node_modules", "__pycache__"})  # pruned outside git, besides hidden dirs
 
 
-def _display(path: Path, ctx: Any) -> str:
-    """``path`` relative to the working directory when inside it, so it can be passed to ``read``."""
-    try:
-        return path.relative_to(Path(ctx.cwd).resolve()).as_posix()
-    except ValueError:
-        return str(path)
+def _display(path: str, cwd: str) -> str:
+    """``path`` relative to ``cwd`` (resolved) when inside it, so it can be passed to ``read``."""
+    return path[len(cwd) + 1 :] if _inside(path, cwd) and path != cwd else path
 
 
-def _list_files(root: Path) -> list[Path]:
-    """Sorted files under ``root``: ``git ls-files`` in a repo (honours .gitignore), else a walk."""
+def _inside(path: str, folder: str) -> bool:
+    """Whether ``path`` is ``folder`` or below it (both resolved)."""
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _files(root: Path, pattern: str | None = None) -> list[str]:
+    """Sorted paths of the files under ``root`` that match the glob ``pattern``: ``git ls-files`` in a repo (honours
+    .gitignore), else a walk.
+
+    A pattern without ``/`` is matched against file names at any depth, one with ``/`` against paths relative to ``root``.
+    """
     if not root.exists():
         raise FileNotFoundError(f"No such file or directory: {root}")
+    pattern = pattern.removeprefix("./") if pattern else None
+    by_name = pattern is not None and "/" not in pattern
+    base = str(root)
     if root.is_file():
-        return [root]
+        base, names, by_name = str(root.parent), [root.name], True
+    elif (listed := _git_files(root)) is not None:
+        names = listed
+    else:
+        names = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS]
+            names.extend(os.path.relpath(os.path.join(dirpath, name), root) for name in filenames)
+    if pattern:
+        match = glob_regex(pattern).fullmatch
+        names = [n for n in names if match(n.rpartition("/")[2] if by_name else n)]
+    names.sort(key=lambda n: n.split("/"))
+    # isfile drops deleted-but-tracked files, submodule directories and dangling links, and devices, FIFOs and sockets,
+    # which could block a read forever.
+    return [path for path in (os.path.join(base, n) for n in names) if os.path.isfile(path)]
+
+
+def _git_files(root: Path) -> list[str] | None:
+    """What ``git ls-files`` lists under ``root``, relative to it; ``None`` outside a repository or without git."""
     try:
         proc = subprocess.run(
             # core.fsmonitor=false: a repository's own config must not make git run a command
@@ -42,18 +69,10 @@ def _list_files(root: Path) -> list[Path]:
             timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
-        proc = None
-    if proc is not None and proc.returncode == 0:
-        names = proc.stdout.decode("utf-8", "surrogateescape").split("\0")
-        # is_file drops deleted-but-tracked files and submodule directories.
-        files = [f for f in (root / p for p in names if p) if f.is_file()]
-    else:
-        files = []
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS]
-            # is_file drops devices, FIFOs, sockets and dangling links: reading them could block forever.
-            files.extend(f for f in (Path(dirpath, name) for name in filenames) if f.is_file())
-    return sorted(files)
+        return None
+    if proc.returncode != 0:
+        return None
+    return [name for name in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
 
 
 def glob_regex(pattern: str) -> re.Pattern[str]:
@@ -99,30 +118,78 @@ def glob_regex(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(parts))
 
 
-def _filter_glob(files: list[Path], root: Path, pattern: str) -> list[Path]:
-    """Files matching ``pattern``: by name at any depth if it has no ``/``, else by path relative to ``root``."""
-    pattern = pattern.removeprefix("./")
-    regex = glob_regex(pattern)
-    if "/" not in pattern:
-        return [f for f in files if regex.fullmatch(f.name)]
-    return [f for f in files if regex.fullmatch(f.name if f == root else f.relative_to(root).as_posix())]
+def _needles(pattern: str) -> tuple[bytes, ...] | None:
+    """Texts one of which is in every line the case-sensitive regex ``pattern`` matches, or ``None`` if that is not plain
+    to see: a file without any of them needs no line-by-line search.
+
+    One text per top-level alternative, its longest literal run. Patterns with groups, classes or counts give ``None``.
+    """
+    if not pattern.isascii():
+        return None
+    needles: list[bytes] = []
+    best = run = ""
+    i = 0
+    while i <= len(pattern):
+        c = pattern[i] if i < len(pattern) else "|"  # the end closes the last alternative
+        i += 1
+        if c in "([{":
+            return None
+        if c == "\\":
+            c = pattern[i]
+            i += 1
+            if not c.isalnum():
+                run += c
+                continue
+            if c not in "bBdDsSwWAZ":
+                return None
+        elif c in "*?":
+            run = run[:-1]  # the character before it may be missing
+        elif c not in "|+.^$":
+            run += c
+            continue
+        best, run = max(best, run, key=len), ""
+        if c == "|":
+            if not best:
+                return None
+            needles.append(best.encode())
+            best = ""
+    return tuple(needles)
 
 
-def _search_lines(path: Path) -> Iterator[tuple[int, str]]:
-    """``(number, text)`` of each line of a file, read as it goes; nothing if unreadable or binary (NUL byte in the first 8 KiB).
+_WHOLE_FILE_BYTES = 16_000_000
+"""Files up to this size are searched in memory, bigger ones line by line."""
+
+
+def _matches(path: str, regex: re.Pattern[str], needles: tuple[bytes, ...] | None) -> Iterator[tuple[int, str]]:
+    """``(number, text)`` of each line of a file that ``regex`` matches; nothing if the file is unreadable or binary (NUL byte in the first 8 KiB).
 
     Lines are split on ``\\n`` (as :func:`~minimal.tools.files.read` numbers them) and lose their
-    ``\\n`` or ``\\r\\n``; invalid UTF-8 is replaced.
+    ``\\n`` or ``\\r\\n``; invalid UTF-8 is replaced. ``needles`` (:func:`_needles`) rules files out quickly.
     """
     try:
         with open(path, "rb") as f:
-            if b"\0" in f.read(8192):
+            data = f.read(_WHOLE_FILE_BYTES + 1)
+            if b"\0" in data[:8192]:
                 return
-            f.seek(0)
-            for n, raw in enumerate(f, 1):
-                yield n, raw.removesuffix(b"\n").removesuffix(b"\r").decode("utf-8", errors="replace")
+            if len(data) > _WHOLE_FILE_BYTES:
+                del data
+                f.seek(0)
+                for n, raw in enumerate(f, 1):
+                    line = raw.removesuffix(b"\n").removesuffix(b"\r").decode("utf-8", errors="replace")
+                    if regex.search(line):
+                        yield n, line
+                return
     except OSError:
         return
+    if needles is not None and not any(needle in data for needle in needles):
+        return
+    lines = data.decode("utf-8", errors="replace").split("\n")
+    if not lines[-1]:
+        lines.pop()  # what follows the last newline is not a line
+    for n, line in enumerate(lines, 1):
+        line = line.removesuffix("\r")
+        if regex.search(line):
+            yield n, line
 
 
 # --- grep --------------------------------------------------------------------
@@ -131,32 +198,36 @@ def _search_lines(path: Path) -> Iterator[tuple[int, str]]:
 def grep(input: dict, ctx: Any) -> str:
     """Return ``path:line:text`` for each line matching the regex ``pattern``, at most ``GREP_LIMIT``.
 
-    Files are read line by line. A file that is a symlink to somewhere outside
+    A file that is a symlink to somewhere outside
     the places read freely (see :func:`~minimal.tools.common.outside_workspace`) and outside the
     searched ``path`` itself is skipped: ``path`` was approved, not its links.
     ``ctx.cancelled`` turning true stops the search before the next file with :class:`TurnInterrupted`.
     """
     regex = re.compile(input["pattern"], re.IGNORECASE if input.get("ignore_case") else 0)
     root = resolve_path(ctx, input.get("path", "."))
-    files = _list_files(root)
-    if input.get("glob"):
-        files = _filter_glob(files, root, input["glob"])
+    needles = None if input.get("ignore_case") else _needles(input["pattern"])
+    # The search root was approved, not what a link inside it points at: open only the resolved target.
+    cwd, *others = map(str, free_roots(ctx))
+    allowed = (cwd, *others, str(root))
+    folders: dict[str, str] = {}  # folder -> resolved folder: resolving every path whole is most of the work
 
     out: list[str] = []
-    for file in files:
+    for file in _files(root, input.get("glob")):
         if ctx.cancelled:
             raise TurnInterrupted("interrupted by the user")
-        # The search root was approved, not what a link inside it points at: open only the resolved target.
-        target = file.resolve()
-        if not readable_without_asking(target, ctx) and not target.is_relative_to(root):
+        folder, name = os.path.split(file)
+        if folder not in folders:
+            folders[folder] = os.path.realpath(folder)
+        target = os.path.join(folders[folder], name)
+        if os.path.islink(target):
+            target = os.path.realpath(target)
+        if not any(_inside(target, place) for place in allowed):
             continue
-        shown = _display(file, ctx)
-        for n, line in _search_lines(target):
-            if regex.search(line):
-                out.append(f"{shown}:{n}:{line[:_LINE_CHARS]}")
-                if len(out) == GREP_LIMIT:
-                    out.append(f"... [stopped after {GREP_LIMIT} matches; narrow pattern, path or glob]")
-                    return clip("\n".join(out))
+        for n, line in _matches(target, regex, needles):
+            out.append(f"{_display(file, cwd)}:{n}:{line[:_LINE_CHARS]}")
+            if len(out) == GREP_LIMIT:
+                out.append(f"... [stopped after {GREP_LIMIT} matches; narrow pattern, path or glob]")
+                return clip("\n".join(out))
     if not out:
         return "No matches"
     return clip("\n".join(out))
@@ -196,10 +267,11 @@ GREP = Tool(
 def glob(input: dict, ctx: Any) -> str:
     """List files under ``path`` matching ``pattern``, sorted by path, at most ``GLOB_LIMIT``."""
     root = resolve_path(ctx, input.get("path", "."))
-    files = _filter_glob(_list_files(root), root, input["pattern"])
+    files = _files(root, input["pattern"])
     if not files:
         return "No files found"
-    out = [_display(f, ctx) for f in files[:GLOB_LIMIT]]
+    cwd = str(Path(ctx.cwd).resolve())
+    out = [_display(f, cwd) for f in files[:GLOB_LIMIT]]
     if len(files) > GLOB_LIMIT:
         out.append(f"... [{len(files) - GLOB_LIMIT} more files]")
     return clip("\n".join(out))

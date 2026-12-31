@@ -58,6 +58,16 @@ from minimal.ui.tui.palette import SlashCommands, needs_args
 from minimal.ui.tui.widgets import PREVIEW_LINES, Header, PanelView, Section, ToolBlock, to_content
 
 REPLAY_LIMIT = 200
+
+TEXT_INTERVAL = 0.05
+"""Shortest time in seconds between two redraws of the reply being streamed."""
+
+TEXT_MAX_INTERVAL = 1.0
+"""Longest time in seconds between two redraws of the reply being streamed, however slow one is."""
+
+TEXT_IDLE_RATIO = 4
+"""Drawing a chunk costs time proportional to the Markdown block it extends (a code fence is highlighted again whole),
+so the next redraw waits this many times what the last one took: streaming never takes over the UI thread."""
 """Most messages of a resumed session drawn in the transcript."""
 
 PLACEHOLDER = "Message, or / for commands"
@@ -188,6 +198,11 @@ class MinimalTui(TextualApp):
         self.tool_widgets: dict[str, ToolBlock] = {}  # tool call id → its block (a tool message maps through it)
         self.marks: dict[int, str] = {}  # message index → label (ctx.transcript.mark)
         self.assistant: Markdown | None = None
+        self.text_pending: list[str] = []  # streamed text not drawn yet (queue_text)
+        self.text_index = 0  # the index the reply being streamed will have in the session's messages
+        self.text_scheduled = False  # a flush_text is on its way: later chunks share it
+        self.text_lock = threading.Lock()  # guards the three above
+        self.text_drawing = asyncio.Lock()  # one drain_text at a time, so chunks are drawn in order
         self.tool_blocks: dict[str, ToolBlock] = {}
         self.output_block: Static | None = None
         self.output_buffer: list[str] = []
@@ -267,6 +282,7 @@ class MinimalTui(TextualApp):
         self.refresh_status()
         self.query_one("#prompt", Composer).focus()
         self.host.begin()
+        self.call_after_refresh(self.host.warm_up)
 
     def on_unmount(self) -> None:
         self.host.stop_git()
@@ -427,14 +443,44 @@ class MinimalTui(TextualApp):
         self.output_buffer.append(event.text)
         self.output_block.update("".join(self.output_buffer).rstrip("\n"))
 
-    async def append_text(self, chunk: str) -> None:
-        # Mount first: Markdown resets its source on mount, which would drop an earlier append.
-        if self.assistant is None:
-            self.assistant = TranscriptMarkdown("", classes="assistant")
-            self.message_widgets[len(self.host.messages)] = self.assistant  # the reply is appended when it ends
-            await self._add(self.assistant)
-        await self.assistant.append(chunk)
-        self.call_after_refresh(self._follow)
+    def queue_text(self, chunk: str) -> None:
+        """Take a chunk of the streamed reply, from any thread, without waiting for it to be drawn: the chunks that
+        arrive between two redraws (:meth:`flush_text`) are drawn together."""
+        with self.text_lock:
+            self.text_pending.append(chunk)
+            self.text_index = len(self.host.messages)  # the reply is appended when it ends
+            if self.text_scheduled:
+                return
+            self.text_scheduled = True
+        self.call_later(self.flush_text)
+
+    async def flush_text(self) -> None:
+        """Draw the queued text and come back later for more, until none arrived in between."""
+        started = time.monotonic()
+        if not await self.drain_text():
+            with self.text_lock:
+                if not self.text_pending:
+                    self.text_scheduled = False
+                    return
+        cost = time.monotonic() - started
+        self.set_timer(min(TEXT_MAX_INTERVAL, max(TEXT_INTERVAL, TEXT_IDLE_RATIO * cost)), self.flush_text)
+
+    async def drain_text(self) -> bool:
+        """Draw the queued text now; ``False`` if there was none. Whatever goes below the text waits for this first."""
+        async with self.text_drawing:
+            with self.text_lock:
+                text, index = "".join(self.text_pending), self.text_index
+                self.text_pending.clear()
+            if not text:
+                return False
+            # Mount first: Markdown resets its source on mount, which would drop an earlier append.
+            if self.assistant is None:
+                self.assistant = TranscriptMarkdown("", classes="assistant")
+                self.message_widgets[index] = self.assistant
+                await self._add(self.assistant)
+            await self.assistant.append(text)
+            self.call_after_refresh(self._follow)
+            return True
 
     def show_tool_call(self, call: dict) -> Any:
         self.assistant = None

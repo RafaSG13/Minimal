@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+- Streamed replies are drawn at a pace the interface can keep: chunks that arrive between two redraws are drawn
+  together, and the model's stream no longer waits for the drawing. A long code block used to be highlighted again for
+  every chunk, so a 600-line one took minutes to appear.
+- `grep` and `glob` are faster, most of all in large folders: files without the text searched for are ruled out at once
+  and folders are resolved only once. Results do not change.
+- `edit` no longer compares the whole file to show the changed lines, which was slow in long files.
+- The interface opens about half a second sooner with the `anthropic` provider: its SDK loads in the background.
+- With `anthropic`, the tools and system prompt have a cache point of their own, so a new session or another agent with
+  the same ones reads them from the prompt cache.
+
+### Fixed
+
+- A turn is saved after every model request instead of only when it ends: a crash or a closed terminal loses at most
+  the last reply and its tool calls. The next message in such a session notes that the turn was interrupted.
+
 ## 1.1.0
 
 ### Added

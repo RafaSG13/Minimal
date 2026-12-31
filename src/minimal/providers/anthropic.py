@@ -71,7 +71,12 @@ class AnthropicProvider:
     Credentials and endpoint come from the SDK's own environment variables
     (``ANTHROPIC_API_KEY``, ``ANTHROPIC_BASE_URL``). Every request asks for
     prompt caching, so the tools, the system prompt and the history sent again
-    on the next request are read from the cache.
+    on the next request are read from the cache. The system prompt has a cache
+    point of its own: a new session, or another agent with the same tools and
+    prompt, reads that part although its history is another.
+
+    ``client`` is made on first use: importing the SDK takes about half a second,
+    which would otherwise delay the start of the interface.
     """
 
     name = "anthropic"
@@ -79,11 +84,17 @@ class AnthropicProvider:
     """If set, sent as its own first system block (Claude subscription tokens require it)."""
 
     def __init__(self, client: Any = None) -> None:
-        if client is None:
-            import anthropic
+        if client is not None:
+            self.client = client
 
-            client = anthropic.Anthropic()
-        self.client = client
+    def __getattr__(self, name: str) -> Any:
+        """Make ``client`` the first time it is read."""
+        if name != "client":
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+        import anthropic
+
+        self.client = anthropic.Anthropic()
+        return self.client
 
     def list_models(self) -> list[str]:
         """Model ids the account can use, newest first, as reported by the API."""
@@ -102,11 +113,9 @@ class AnthropicProvider:
         options = options or {}
         thinking, max_tokens = thinking_request(options.get("reasoning_effort"), options.get("max_tokens"))
         request = to_request_messages(messages, thinking is not None)
-        system_param: str | list[dict] = (
-            system
-            if self.identity is None
-            else [{"type": "text", "text": self.identity}, {"type": "text", "text": system}]
-        )
+        blocks: list[dict] = [{"type": "text", "text": text} for text in (self.identity, system) if text]
+        if blocks:
+            blocks[-1]["cache_control"] = {"type": "ephemeral"}
         extra: dict[str, Any] = {}
         if thinking is not None:
             extra["thinking"] = thinking  # the API allows no temperature with extended thinking
@@ -116,7 +125,7 @@ class AnthropicProvider:
             model=model,
             max_tokens=max_tokens,
             **extra,
-            system=system_param,
+            system=blocks,
             messages=request,
             tools=tools,
             cache_control={"type": "ephemeral"},  # automatic: the cache point is the last cacheable block

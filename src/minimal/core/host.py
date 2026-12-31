@@ -11,6 +11,8 @@ command ends; a frontend with its own event loop calls them from a worker thread
 
 from __future__ import annotations
 
+import contextlib
+import threading
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -86,6 +88,17 @@ class Host:
     def begin(self) -> None:
         """Fire ``session_start``. Call it once, when the frontend is up and can show what extensions print."""
         self._app.begin()
+
+    def warm_up(self) -> None:
+        """Load the provider's SDK in the background, so the first request does not wait for the import. Call it once
+        the interface is drawn."""
+        provider = self._app.provider
+
+        def load() -> None:
+            with contextlib.suppress(Exception):  # the first request meets the same error and shows it
+                getattr(provider, "client", None)
+
+        threading.Thread(target=load, name="minimal-warm-up", daemon=True).start()
 
     @property
     def ctx(self) -> Context:

@@ -131,6 +131,53 @@ class TuiTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(sidebar.query(Counter)), 1)
             self.assertGreaterEqual(Counter.calls, 2)
 
+    async def test_streamed_text_is_drawn_in_order_around_tool_calls(self):
+        call = {"type": "tool_use", "id": "c1", "name": "glob", "input": {"pattern": "*.nope"}}
+        self.use_replies(
+            Reply(content=[{"type": "text", "text": "Before the call"}, call], stop_reason="tool_use"),
+            Reply(content=[{"type": "text", "text": "After the call"}], stop_reason="end_turn"),
+        )
+        app = MinimalTui(Host(self.core))
+        async with app.run_test() as pilot:
+            await self.submit(pilot, "hi")
+            await self.wait_until(pilot, self.idle(app))
+            blocks = [b for b in app.query_one("#transcript").children if isinstance(b, (Markdown, ToolBlock))]
+            self.assertEqual([type(b).__name__ for b in blocks], ["TranscriptMarkdown", "ToolBlock", "TranscriptMarkdown"])
+            self.assertEqual([blocks[0].source, blocks[2].source], ["Before the call", "After the call"])
+            self.assertIs(app.message_widgets[1], blocks[0])  # the index of each reply in the session
+            self.assertIs(app.message_widgets[3], blocks[2])
+
+    async def test_streamed_text_is_drawn_while_the_model_is_silent_and_never_waits_for_it(self):
+        silent, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        chunks = ["```python\n", *(f"x{i} = {i}\n" for i in range(400))]
+        text = "".join(chunks)
+        took = []
+
+        class Provider:
+            name = "fake"
+
+            def stream(self, **kw):
+                started = time.monotonic()
+                for chunk in chunks:
+                    kw["on_text"](chunk)
+                took.append(time.monotonic() - started)
+                silent.set()
+                release.wait(20)
+                return Reply(content=[{"type": "text", "text": text}], stop_reason="end_turn")
+
+        self.core.provider = Provider()
+        app = MinimalTui(Host(self.core))
+        async with app.run_test() as pilot:
+            await self.submit(pilot, "hi")
+            await self.wait_until(pilot, silent.is_set)
+            # Waiting for the drawing of each chunk took 5 s here: the block is highlighted again for each one.
+            self.assertLess(took[0], 1.5)
+            await self.wait_until(pilot, lambda: [m.source for m in app.query(Markdown)] == [text])
+            self.assertTrue(app.busy)
+            release.set()
+            await self.wait_until(pilot, self.idle(app))
+
     async def test_queued_user_message_starts_the_next_turn(self):
         def again(event):
             if len(self.core.messages) < 3:

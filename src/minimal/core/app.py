@@ -11,6 +11,7 @@ What the user sees goes through a :class:`Frontend`: the terminal UI's, or
 from __future__ import annotations
 
 import collections
+import contextlib
 import copy
 import json
 import os
@@ -32,7 +33,7 @@ from minimal.core.context import Context
 from minimal.core.git import GitInfo, GitPoller
 from minimal.core.mentions import DEFAULT_MAX_CHARS, expand_mentions
 from minimal.core.permissions import Permissions, suggest_rule
-from minimal.core.session import Session, check_cut, new_id, open_session
+from minimal.core.session import Session, check_cut, new_id, only_tool_results, open_session
 from minimal.extensions.loader import (
     ProjectSnapshot,
     global_extensions_dir,
@@ -1316,6 +1317,8 @@ class App:
         for result in self.registry.emit("turn_start", {"ctx": self.context, "text": text}):
             if isinstance(result, dict) and isinstance(result.get("text"), str) and result["text"]:
                 text = result["text"]
+        if self.messages and only_tool_results(self.messages[-1]):
+            self._note_interruption("minimal exited before it ended")  # a session saved by a process that died
         before = len(self.messages)
         self.messages.append({"role": "user", "content": text})
         error = None
@@ -1507,11 +1510,16 @@ class App:
         return on_tool
 
     def _on_reply(self, run: AgentRun) -> Callable[[Any, str, str], None]:
-        """The loop's ``on_reply`` for ``run``: add the reply's usage to the agent's and to the process totals."""
+        """The loop's ``on_reply`` for ``run``: add the reply's usage to the agent's and to the process totals, and save
+        what the user's turn did so far, so a crash or a closed terminal does not lose a long one."""
 
         def on_reply(reply: Any, provider: str, model: str) -> None:
             self.agents.replied(run, reply.usage)
             self.usage.add(reply.usage, model, provider)
+            if run.id == MAIN_AGENT:
+                # All but the reply, whose tool calls have no results yet. The save that ends the turn reports errors.
+                with contextlib.suppress(OSError):
+                    self.session.save(len(self.messages) - 1)
 
         return on_reply
 
@@ -1544,6 +1552,9 @@ class App:
         if not any(m["role"] == "assistant" for m in self.messages[before:]):
             del self.messages[before:]
         elif self.messages[-1]["role"] != "assistant":
-            first_line = next(iter(reason.strip().splitlines()), "unknown error")
-            note = f"[turn interrupted: {first_line[:300]}]"
-            self.messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
+            self._note_interruption(next(iter(reason.strip().splitlines()), "unknown error"))
+
+    def _note_interruption(self, reason: str) -> None:
+        """Close the last turn of the history with an assistant message saying why it did not end."""
+        note = f"[turn interrupted: {reason[:300]}]"
+        self.messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
