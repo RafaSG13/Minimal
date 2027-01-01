@@ -31,9 +31,9 @@ from minimal.core.agent import MaxTurnsExceeded, run_agent
 from minimal.core.agents import MAIN_AGENT, AgentResult, Agents, AgentRun, CancelEvent, ProgressSlots, UsageMeter
 from minimal.core.context import Context
 from minimal.core.git import GitInfo, GitPoller
-from minimal.core.mentions import DEFAULT_MAX_CHARS, expand_mentions
+from minimal.core.mentions import DEFAULT_MAX_CHARS, Expansion, expand_mentions
 from minimal.core.permissions import Permissions, suggest_rule
-from minimal.core.session import Session, check_cut, new_id, only_tool_results, open_session
+from minimal.core.session import Session, check_cut, has_tool_results, new_id, open_session
 from minimal.extensions.loader import (
     ProjectSnapshot,
     global_extensions_dir,
@@ -55,8 +55,9 @@ from minimal.extensions.registry import (
     apply_prompt_edits,
 )
 from minimal.providers import register_builtin_providers, windows
-from minimal.providers.base import Provider, Usage, result_text
+from minimal.providers.base import Provider, Usage, image_block, result_text
 from minimal.tools.builtin import register_builtin_tools
+from minimal.tools.files import IMAGE_MAX_BYTES, image_type
 
 DEFAULT_PROMPT_FILE = Path(__file__).with_name("prompt.md")
 
@@ -79,68 +80,15 @@ def base_prompt(settings: config.Settings) -> str:
         raise ValueError(f"{path} is unreadable ({e}); fix it or delete it to use the default prompt") from e
 
 
+EXTENDING_FILE = Path(__file__).with_name("extending.md")
+"""How to write an extension: the model reads it when it needs to, so requests do not carry it."""
+
 SELF_EXTEND_PROMPT = (
-    "You can extend minimal, the harness you are running in. An extension is one Python file, or a folder with an "
-    "__init__.py (one extension that may hold helper modules), defining register(minimal); minimal is an Extension "
-    "(API and docstrings: {facade_path}) and every ctx is a Context ({context_path}). Import only from minimal.api; "
-    "never import other minimal modules, they move between releases. Start the file with a docstring (its first line "
-    'describes it), set __version__ = "1.0" and __api__ = "{api_major}", the minimal API it is written for (without '
-    "it, minimal does not load the file). "
-    "Save new extensions to {global_dir}/<name>.py, or {project_dir}/<name>.py when the user wants it only for this "
-    "project; themes, tools and UI widgets go in the themes/, tools/ or widgets/ subfolder, as the marketplace groups "
-    "them. "
-    "@minimal.tool(description=..., input_schema=..., confirm=...) on run(input, ctx) adds a tool (name and "
-    "description default to the function's name and docstring); @minimal.command() on run(args, ctx) adds a slash "
-    'command; @minimal.on(event) on handler(event) hooks events: "tool_call", "tool_result", "turn_end", '
-    '"session_start", "session_switch", "turn_start", "before_request", "after_response", "shutdown", '
-    '"provider_error", "agent_start", "agent_end" or "mode_change" (event["ctx"] is the Context; turn_end, '
-    'before_request and after_response have event["nested"] for a subagent\'s loop, and the events of a loop have '
-    'event["agent_id"] and event["parent_id"]; turn_start may return {{"text": ...}} to rewrite the user\'s message, before_request '
-    '{{"messages", "system", "tools"}} to send instead for that request only, and provider_error '
-    '{{"retry_after": seconds}} or {{"provider": name, "model": name}} to retry a failed request); the same exist as '
-    "minimal.register_tool, "
-    "register_command and on(event, handler). minimal.register_provider(...) adds a model; "
-    "minimal.append_system_prompt(text) adds instructions, and minimal.register_prompt_section(name, text, "
-    "replace=None) / remove_prompt_section(name) add, replace or remove a named section of this prompt (ctx.prompt_sections() "
-    "lists them); minimal.register_mode(name, description=..., tools=None, exclude_tools=(), system_note='', "
-    "read_only=False) adds a mode that restricts the tools the model may use (the user picks it with /mode or "
-    "shift+tab; ctx.mode, ctx.modes(), ctx.set_mode(name), ctx.cycle_mode()); minimal.project_trusted and "
-    "ctx.project_trusted say whether the user trusted this project; minimal.on_dispose(fn) runs fn before a reload and at "
-    "exit: stop threads, timers and subprocesses there; minimal.data_dir(scope='project'|'global') is a private "
-    "folder for the extension's own files, outside the repository; settings = minimal.declare_settings({{...defaults}}) "
-    "declares settings the user sets under extensions.settings.<id> in ~/.minimal/settings.json (id is the name, or "
-    "category/name in a subfolder). minimal.register_widget(name, create, area) adds a visual "
-    'component to the terminal UI: create(ctx) returns a textual Widget for area "top", "bottom" or "sidebar", '
-    "styled with its DEFAULT_CSS, and an optional refresh_state(ctx) method is called after every turn; "
-    "an optional refresh_live(ctx, event) method is called live during a turn (event kind 'start', 'tool_call' or "
-    "'tool_result'); "
-    "minimal.register_panel(name, render, area='sidebar', live=None, interval=0) adds a panel of styled text "
-    "(prefer it to register_widget): render(ctx) returns None to hide it, a str, or a list of lines, each a str or a "
-    "list of str and (text, style) pieces, where style is space-separated names from minimal.api.STYLES such as "
-    "'bold muted'; live(ctx, event) gets event kind 'start', 'tool_call', 'tool_result' or 'end', and interval > 0 "
-    "redraws every interval seconds. "
-    "minimal.register_status(name, render, side='right') adds a status-line segment: render(ctx) "
-    "returns None, a str or a list of str and (text, style) pieces. "
-    "minimal.register_renderer(kind, render) draws 'fence:<language>' code blocks, 'blockquote:alert' GitHub alerts "
-    "or 'tool:<name>' tool-call bodies: render(ctx, block) returns lines like a panel, or None for the default "
-    "drawing. "
-    "minimal.register_theme(name, dark=..., background=..., foreground=..., accent=..., **more #rrggbb colours) "
-    "adds a colour theme the user picks with /theme. "
-    "minimal.register_logo(art, colors, align='center') replaces the default wordmark in the welcome header with "
-    "pixel art, aligned 'left', 'center' or 'right': art is a list of "
-    "equal-length strings, one character per pixel (' ' or '.' transparent), two pixel rows per terminal row; colors "
-    "maps every other character to #rrggbb or a theme variable such as $accent. "
-    "In ctx: ctx.ui.ask/choose/choose_many/ask_text question the user; ctx.complete(messages) makes one model "
-    "request and ctx.run_agent(prompt) runs a nested agent loop (keywords name, system, tools, model, provider, "
-    "max_turns; ctx.run_agent_result returns an AgentResult instead of raising; ctx.agents() lists the agents and "
-    "ctx.cancel_agent(id) stops one); ctx.new_session(messages) switches to a new session; "
-    "ctx.commands() lists the slash commands and ctx.run_command(line, builtin=False) runs one (builtin=True reaches "
-    "a built-in the extension replaced); ctx.models() and ctx.set_model(name) list and switch models; "
-    "ctx.widget(name) is the widget shown for register_widget(name, ...); ctx.notify(text, kind='info'|'warning'|"
-    "'error') shows a notice; ctx.use_provider(name, model=None) switches provider; ctx.queue_user_message(text) "
-    "sends text as the user's next message once the current turn ends; "
-    "ctx.cancelled and ctx.check_cancelled() notice an interrupt. "
-    "After writing or editing an extension, call reload_extensions and fix any reported errors."
+    "You can extend minimal, the harness you are running in, with Python extensions: tools, slash commands, event hooks, "
+    "model providers, modes, themes, and panels or widgets of the terminal UI. Before you write or edit one, read the "
+    "guide {guide_path}; the API itself is in {facade_path} (minimal) and {context_path} (ctx), and its __api__ is "
+    '"{api_major}". Extensions go in {global_dir}/<name>.py, or {project_dir}/<name>.py when the user wants it only for '
+    "this project. Afterwards call reload_extensions and fix any reported errors."
 )
 
 
@@ -160,6 +108,7 @@ def _builtin_sections(cwd: str, settings: config.Settings) -> list[tuple[str, Ca
 
     def extending(ctx: Any) -> str:
         return SELF_EXTEND_PROMPT.format(
+            guide_path=EXTENDING_FILE,
             facade_path=Path(minimal.extensions.facade.__file__),
             context_path=Path(minimal.core.context.__file__),
             global_dir=global_extensions_dir(),
@@ -226,6 +175,8 @@ def build_system_prompt(registry: Registry, cwd: str, settings: config.Settings,
 
 
 
+_PICTURE = re.compile(r"\[image (\d+)\]")
+
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 TITLE_PUSH = "\x1b[22;0t"
@@ -286,6 +237,20 @@ class Frontend(Protocol):
 
     def text(self, chunk: str) -> None:
         """Model text, streamed as it arrives."""
+
+    def request_start(self) -> None:
+        """The user's turn is about to ask the model again, maybe because the last request failed: whatever an earlier
+        reply left half written (:meth:`tool_input`) will not be finished."""
+
+    def thinking(self, chunk: str) -> None:
+        """The model's reasoning, streamed as it arrives, if the provider shows it."""
+
+    def tool_input(self, call_id: str, name: str, chunk: str) -> None:
+        """The model is writing a call to tool ``name``: ``chunk`` is the next piece of its input's JSON (empty at the
+        start). :meth:`tool_call` follows with the same id if the call runs; it may not."""
+
+    def steered(self, message: Expansion) -> None:
+        """A message the user sent during the turn just went to the model, with the results of its tool calls."""
 
     def tool_call(self, call: dict) -> None:
         """A tool is about to run: ``{id, name, input, agent_id, parent_id}``.
@@ -453,6 +418,18 @@ class ConsoleFrontend:
 
     def text(self, chunk: str) -> None:
         print(_visible(chunk) if sys.stdout.isatty() else chunk, end="", flush=True)
+
+    def request_start(self) -> None:
+        """Nothing half written to drop: a console shows only finished calls."""
+
+    def thinking(self, chunk: str) -> None:
+        """A console does not show the reasoning."""
+
+    def tool_input(self, call_id: str, name: str, chunk: str) -> None:
+        """A console shows a call when it runs."""
+
+    def steered(self, message: Expansion) -> None:
+        """Nobody types during a turn in a console."""
 
     def tool_call(self, call: dict) -> None:
         """Show a dimmed one-line summary of a tool call on stderr."""
@@ -661,6 +638,9 @@ class App:
         register_commands: Registers the built-in slash commands into the registry
             (:attr:`~minimal.extensions.registry.Registry.builtin_commands`), now and on every reload.
         queued: User messages queued by extensions (``ctx.queue_user_message``), sent when the UI is idle.
+        steering: Messages the user sent while a turn or command was running. The turn hands them to the model with
+            the next tool results (:meth:`take_steering`); what is left when it ends is sent like ``queued``, first.
+        pictures: Images pasted into the prompt, by the number in their ``[image N]`` mark (:meth:`add_picture`).
         extensions: Extensions loaded by the last reload.
         extension_errors: Failures of the last reload, setting errors included.
         settings: The settings read by the last reload, with project trust applied.
@@ -711,6 +691,8 @@ class App:
         self._effort_override: tuple[str | None] | None = None
         self.setting_errors: list[str] = []
         self.queued: collections.deque[str] = collections.deque()
+        self.steering: collections.deque[str] = collections.deque()
+        self.pictures: dict[int, dict] = {}
         self.context = Context(self)
         self.registry.context = self.context
         self._commands_running = 0
@@ -747,8 +729,47 @@ class App:
         self.registry.register_builtin_command(name, run, description, terminal, complete)
 
     def take_queued(self) -> str | None:
-        """The oldest message queued with ``ctx.queue_user_message``, removed from the queue; ``None`` if none."""
-        return self.queued.popleft() if self.queued else None
+        """The next message to send, removed from its queue: the user's own (:attr:`steering`) first, then those of
+        ``ctx.queue_user_message``; ``None`` if there is none."""
+        for queue in (self.steering, self.queued):
+            if queue:
+                return queue.popleft()
+        return None
+
+    def add_picture(self, data: bytes) -> str:
+        """Keep a pasted image and return the mark that stands for it in the prompt (``[image 1]``).
+
+        Raises:
+            ValueError: if ``data`` is not a PNG, JPEG, GIF or WebP image, or is too large for the model APIs.
+        """
+        media_type = image_type(data[:16])
+        if media_type is None:
+            raise ValueError("not a PNG, JPEG, GIF or WebP picture")
+        if len(data) > IMAGE_MAX_BYTES:
+            raise ValueError(f"the picture is over {IMAGE_MAX_BYTES / 1_000_000:g} MB")
+        number = len(self.pictures) + 1
+        self.pictures[number] = image_block(data, media_type)
+        return f"[image {number}]"
+
+    def expand(self, text: str, cwd: str | None = None) -> Expansion:
+        """``text`` with the files it mentions and the pictures pasted into it attached."""
+        limit = self.settings.scalar("ui.mention_max_chars")[0]
+        result = expand_mentions(text, cwd or self.cwd, DEFAULT_MAX_CHARS if limit is None else limit)
+        for number in dict.fromkeys(int(n) for n in _PICTURE.findall(text)):
+            if number in self.pictures:
+                result.images.append((f"image {number}", self.pictures[number]))
+        return result
+
+    def take_steering(self) -> list[dict]:
+        """The content blocks of every message the user sent since the turn began, removed from :attr:`steering` and
+        shown by the frontend."""
+        blocks: list[dict] = []
+        while self.steering:
+            message = self.expand(self.steering.popleft())
+            content = message.content()
+            blocks.extend([{"type": "text", "text": content}] if isinstance(content, str) else content)
+            self.frontend.steered(message)
+        return blocks
 
     def is_trusted(self, project: ProjectSnapshot) -> bool:
         """Whether ``project`` may apply: ``--trust-project``, or the user trusted exactly this snapshot."""
@@ -1303,8 +1324,8 @@ class App:
         assert self.provider is not None  # use_provider just set it
         return self.provider, self.model
 
-    def run_turn(self, text: str) -> None:
-        """Send ``text`` to the model, stream the answer to the frontend and save the session.
+    def run_turn(self, text: str, images: Iterable[dict] = ()) -> None:
+        """Send ``text`` (and ``image`` blocks) to the model, stream the answer to the frontend and save the session.
 
         ``turn_start`` handlers may rewrite ``text`` first. The turn is the agent ``"main"``: ``agent_start``
         fires before its first request and ``agent_end`` after it ended, however it ended. If the turn fails or is
@@ -1317,10 +1338,11 @@ class App:
         for result in self.registry.emit("turn_start", {"ctx": self.context, "text": text}):
             if isinstance(result, dict) and isinstance(result.get("text"), str) and result["text"]:
                 text = result["text"]
-        if self.messages and only_tool_results(self.messages[-1]):
+        if self.messages and has_tool_results(self.messages[-1]):
             self._note_interruption("minimal exited before it ended")  # a session saved by a process that died
         before = len(self.messages)
-        self.messages.append({"role": "user", "content": text})
+        pictures = list(images)
+        self.messages.append({"role": "user", "content": [{"type": "text", "text": text}, *pictures] if pictures else text})
         error = None
         status, answer = "interrupted", ""
         assert self.provider is not None  # startup (cli) picks a provider before any turn
@@ -1336,6 +1358,10 @@ class App:
                 registry=self.registry,
                 ctx=self.context,
                 on_text=self.frontend.text,
+                on_thinking=self.frontend.thinking,
+                on_tool_input=self.frontend.tool_input,
+                on_request=self.frontend.request_start,
+                steer=self.take_steering,
                 on_tool=self._on_tool(run),
                 on_tool_result=self.frontend.tool_result,
                 on_reply=self._on_reply(run),
@@ -1453,10 +1479,7 @@ class App:
             reasoning_effort=effort,
         )
         ctx = Context(self, run)
-        first = prompt
-        if mentions:
-            limit = self.settings.scalar("ui.mention_max_chars")[0]
-            first = expand_mentions(prompt, where, DEFAULT_MAX_CHARS if limit is None else limit).text
+        first = self.expand(prompt, where).content() if mentions else prompt
         messages: list[dict] = [{"role": "user", "content": first}]
         status, error, reply = "interrupted", None, None
         failure: BaseException | None = None

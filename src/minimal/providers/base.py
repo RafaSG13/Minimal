@@ -52,6 +52,17 @@ from typing import Any, Callable, Mapping, Protocol
 
 TextCallback = Callable[[str], Any]
 
+
+def stream_hook(on_text: TextCallback | None, name: str) -> Callable[..., Any]:
+    """The optional callback ``name`` (``"thinking"`` or ``"tool_input"``) that ``on_text`` carries as an attribute, or a
+    function that does nothing: see :meth:`Provider.stream`."""
+    return getattr(on_text, name, None) or _ignore
+
+
+def _ignore(*args: Any) -> None:
+    pass
+
+
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 """Media types of an ``image`` block that every provider can send."""
 
@@ -155,7 +166,12 @@ class Provider(Protocol):
             system: System prompt.
             messages: Canonical history (see module docstring). Must not be modified.
             tools: ``{"name", "description", "input_schema"}`` for each tool.
-            on_text: Called with each text chunk as it streams in.
+            on_text: Called with each text chunk as it streams in. The agent loop's has two more callbacks as
+                attributes, for what is not text (API 2.7; get them with :func:`stream_hook`, which copes with a
+                plain function): ``on_text.thinking(chunk)`` for the model's reasoning, and
+                ``on_text.tool_input(call_id, name, chunk)`` for the JSON of a tool call's input while the model
+                writes it, called first with an empty chunk when the call starts. Calling them is optional; it also
+                lets the user interrupt a reply that has no text yet.
             options: Request options: ``max_tokens`` (int, the output limit), ``temperature``
                 (float) and ``reasoning_effort`` (``"low"``, ``"medium"`` or ``"high"``: how much the model
                 should think, which a provider maps to its own setting or ignores). A provider ignores keys it does not know. minimal passes it only when it is

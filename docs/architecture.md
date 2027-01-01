@@ -82,7 +82,7 @@ tests/               unittest suite (see Development)
 A provider is a class with a `name` and a `stream(*, model, system, messages, tools, on_text, options=None) -> Reply` method (see `providers/base.py`). `options` holds request options such as `max_tokens`, `temperature` and `reasoning_effort`; minimal passes it only when one is set, and a provider ignores keys it does not know:
 
 1. Convert the canonical `messages` and `tools` to the API's request format.
-2. Stream the response, calling `on_text(chunk)` for text as it arrives.
+2. Stream the response, calling `on_text(chunk)` for text as it arrives, and if the API streams them `stream_hook(on_text, "thinking")(chunk)` for reasoning and `stream_hook(on_text, "tool_input")(call_id, name, chunk)` for the JSON of a tool call.
 3. Return `Reply(content=[text/tool_use blocks, and thinking blocks if the model's reasoning is shown], stop_reason="tool_use" | "end_turn" | ..., provider_data=...)`.
 
 Register it as a built-in in `providers/__init__.py` (`BUILTIN_PROVIDERS`), or from an extension with `minimal.register_provider(...)` or `minimal.add_provider(spec)`; a provider that signs in instead of using a key sets `ProviderSpec.login`, `logout` and `account` (`minimal --login`, `/login` and setup use them), and one whose SDK is optional sets `sdk` and `install`. `providers/gemini.py` is a complete example, including the history conversion.

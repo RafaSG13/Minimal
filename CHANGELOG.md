@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The model's reasoning is shown while it arrives and collapses to one line when the answer starts; click it to read it
+  again. Claude 5 and later always think; earlier Claude models and the other providers need `reasoning_effort`.
+- A tool call appears while the model is still writing it, with its file and how many lines it has so far, instead of a
+  spinner until a long `write` is complete.
+- Pictures in your messages: `@shot.png` attaches a picture of the project, `Ctrl+V` the one on the clipboard, and
+  dropping a picture file on the terminal attaches that file. They show as `[image 1]` in the prompt.
+- `on_text.thinking` and `on_text.tool_input` for providers, and `minimal.api.stream_hook` to call them (API 2.7).
+
+### Changed
+
+- A message sent while a turn runs reaches the model with the next tool results, so you can correct it without
+  interrupting. If no tool runs any more it is sent when the turn ends, as before. Messages that extensions queue with
+  `ctx.queue_user_message` still wait for the end of the turn.
+- The default output limit follows the model: 64000 tokens for Claude 4.6 and later and for Gemini 2.5 and later, 32000
+  for Claude 4.5, 8192 for the rest as before. A long file no longer has to be written in parts. `max_tokens` still wins.
+- The system prompt is about 5000 characters shorter: the guide to writing extensions is a file the model reads when it
+  needs it.
+- `Esc` also stops the model while it thinks or writes a tool call, not only while it writes text.
+
+### Fixed
+
+- `reasoning_effort` failed on Claude 4.7 and later, the default model included: those models take an effort level and no
+  longer a token budget.
+- Claude 4.6 and later keep their reasoning between the tool calls of a turn and from turn to turn. It was dropped
+  before. It is still left out after a change of the system prompt, the tools or the earlier messages (a mode, a
+  `/reload`, a compaction), because the newest models reject it then.
+- `temperature` is no longer sent to the Claude models that refuse it.
+
 ## 1.1.1
 
 ### Changed

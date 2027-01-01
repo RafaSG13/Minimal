@@ -32,9 +32,13 @@ import json
 from collections.abc import Mapping
 from typing import Any, Iterable
 
-from minimal.providers.base import ProviderSpec, Reply, TextCallback, Usage, image_source, image_summary
+from minimal.providers.base import ProviderSpec, Reply, TextCallback, Usage, image_source, image_summary, stream_hook
 
-MAX_OUTPUT_TOKENS = 8192
+MAX_OUTPUT_TOKENS = 64_000
+"""Default output limit, thinking included (Gemini 2.5 and later allow 64K)."""
+
+OLD_MAX_OUTPUT_TOKENS = 8192
+"""Default output limit of Gemini 1 and 2.0."""
 
 # Interaction statuses that mean the request did not produce a usable reply.
 _FAILED = {"failed", "cancelled", "budget_exceeded"}
@@ -68,7 +72,8 @@ class GeminiProvider:
         options: Mapping[str, Any] | None = None,
     ) -> Reply:
         options = options or {}
-        generation_config: dict[str, Any] = {"max_output_tokens": options.get("max_tokens", MAX_OUTPUT_TOKENS)}
+        default_limit = OLD_MAX_OUTPUT_TOKENS if model.startswith(("gemini-1", "gemini-2.0")) else MAX_OUTPUT_TOKENS
+        generation_config: dict[str, Any] = {"max_output_tokens": options.get("max_tokens") or default_limit}
         if options.get("temperature") is not None:
             generation_config["temperature"] = options["temperature"]
         if options.get("reasoning_effort") is not None:
@@ -206,6 +211,8 @@ def read_stream(events: Iterable[Any], on_text: TextCallback | None) -> tuple[st
                 for block in step.get("content") or []:
                     if block.get("type") == "text" and block.get("text"):
                         on_text(block["text"])
+            elif step.get("type") == "function_call":
+                stream_hook(on_text, "tool_input")(step.get("id") or "", step.get("name") or "", "")
         elif kind == "step.delta":
             key = (hop, event.index)
             _apply_delta(steps.setdefault(key, {}), event.delta, key, arguments, on_text)
@@ -243,9 +250,12 @@ def _apply_delta(
     elif delta.type == "thought_signature":
         step["signature"] = delta.signature
     elif delta.type == "thought_summary" and delta.content is not None:
-        step.setdefault("summary", []).append(_step_dict(delta.content))
+        summary = _step_dict(delta.content)
+        step.setdefault("summary", []).append(summary)
+        stream_hook(on_text, "thinking")(summary.get("text") or "")
     elif delta.type == "arguments_delta":
         arguments[key] = arguments.get(key, "") + (delta.arguments or "")
+        stream_hook(on_text, "tool_input")(step.get("id") or "", step.get("name") or "", delta.arguments or "")
 
 
 def _step_dict(model: Any) -> dict:

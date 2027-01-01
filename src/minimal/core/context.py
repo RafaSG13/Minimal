@@ -682,7 +682,7 @@ class Context:
                     system=system_text,
                     messages=messages,
                     tools=tool_list,
-                    on_text=lambda _chunk: self.check_cancelled(),
+                    on_text=agent.StreamSink(self.check_cancelled),
                     **({"options": opts} if opts else {}),
                 )
             except TurnInterrupted:

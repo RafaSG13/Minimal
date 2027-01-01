@@ -3,7 +3,7 @@
 Typing ``@`` and some letters in the composer offers the project's files (:func:`project_files`, ranked by
 :func:`match_files`). When the message is sent, :func:`expand_mentions` leaves each mention in the text as written and
 appends the content of the files it names as ``<file path="...">`` blocks, so the model has them without a tool call.
-Only regular text files inside the working directory are ever read.
+A picture goes as an ``image`` block instead. Only regular files inside the working directory are ever read.
 """
 
 from __future__ import annotations
@@ -15,6 +15,9 @@ import stat
 import subprocess
 import time
 from dataclasses import dataclass, field
+
+from minimal.providers.base import image_block, image_summary
+from minimal.tools.files import IMAGE_MAX_BYTES, image_type
 
 CANDIDATES = 50
 """Most files :func:`match_files` returns."""
@@ -123,11 +126,27 @@ class Expansion:
         text: The message to send: the original text, then one ``<file path="...">`` block per attached file.
         attached: ``(path relative to the working directory, characters attached, truncated)`` per file.
         notices: Mentions that were not attached and why (binary file, outside the working directory, unreadable).
+        images: ``(path, image block)`` per picture, to send after the text.
     """
 
     text: str
     attached: list[tuple[str, int, bool]] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
+    images: list[tuple[str, dict]] = field(default_factory=list)
+
+    def notes(self) -> list[str]:
+        """What was attached and what was not, one line each, for the transcript."""
+        return [
+            *(f"attached {path} ({chars} characters{', cut' if cut else ''})" for path, chars, cut in self.attached),
+            *(f"attached {path} {image_summary(block)}" for path, block in self.images),
+            *self.notices,
+        ]
+
+    def content(self) -> str | list[dict]:
+        """The ``content`` of the user message to send."""
+        if not self.images:
+            return self.text
+        return [{"type": "text", "text": self.text}, *(block for _, block in self.images)]
 
 
 def _resolve(token: str, cwd_real: str) -> tuple[str, str | None]:
@@ -163,6 +182,23 @@ def _read_text(real: str, max_chars: int) -> tuple[str, bool] | None:
     return text[:max_chars], more or len(text) > max_chars
 
 
+def _read_image(real: str) -> dict | None:
+    """The ``image`` block of the picture ``real``; ``None`` if it is not one.
+
+    Raises:
+        ValueError: if it is larger than :data:`~minimal.tools.files.IMAGE_MAX_BYTES`.
+    """
+    with open(real, "rb") as f:
+        media_type = image_type(f.read(16))
+        if media_type is None:
+            return None
+        f.seek(0)
+        data = f.read(IMAGE_MAX_BYTES + 1)
+    if len(data) > IMAGE_MAX_BYTES:
+        raise ValueError(f"picture over {IMAGE_MAX_BYTES / 1_000_000:g} MB")
+    return image_block(data, media_type)
+
+
 def expand_mentions(text: str, cwd: str, max_chars: int = DEFAULT_MAX_CHARS) -> Expansion:
     """Attach the files ``text`` mentions with ``@path``, as :class:`Expansion` describes.
 
@@ -183,9 +219,13 @@ def expand_mentions(text: str, cwd: str, max_chars: int = DEFAULT_MAX_CHARS) -> 
         seen.add(real)
         rel = os.path.relpath(real, cwd_real).replace(os.sep, "/")
         try:
+            picture = _read_image(real)
+            if picture is not None:
+                result.images.append((rel, picture))
+                continue
             body = _read_text(real, max_chars)
-        except OSError as e:
-            result.notices.append(f"@{rel}: not attached ({e.strerror or e})")
+        except (OSError, ValueError) as e:
+            result.notices.append(f"@{rel}: not attached ({getattr(e, 'strerror', None) or e})")
             continue
         if body is None:
             result.notices.append(f"@{rel}: binary file, not attached")

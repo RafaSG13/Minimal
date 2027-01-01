@@ -22,6 +22,7 @@ from minimal import config
 from minimal.core.agents import AgentInfo, UsageTotals
 from minimal.core.context import Context
 from minimal.core.layout import Bound, Layout, resolve, resolve_keys
+from minimal.core.mentions import Expansion
 from minimal.extensions.registry import (
     Command,
     CssSpec,
@@ -245,12 +246,25 @@ class Host:
 
     # --- acting on minimal ----------------------------------------------------
 
-    def submit(self, text: str) -> None:
-        """Send ``text`` to the model as the user's message and run the turn; returns when it ends.
+    def expand(self, text: str) -> Expansion:
+        """``text`` with the files it mentions (``@path``) and the pictures pasted into it attached: what :meth:`submit`
+        sends."""
+        return self._app.expand(text)
+
+    def add_picture(self, data: bytes) -> str:
+        """Keep a pasted image; returns the mark (``[image 1]``) to put in the prompt for it.
+
+        Raises:
+            ValueError: if it is not a picture the model APIs take.
+        """
+        return self._app.add_picture(data)
+
+    def submit(self, message: Expansion) -> None:
+        """Send ``message`` (:meth:`expand`) to the model as the user's and run the turn; returns when it ends.
 
         Failures and interruptions are reported through the frontend (``turn_end``), not raised.
         """
-        self._app.run_turn(text)
+        self._app.run_turn(message.text, [block for _, block in message.images])
 
     def run_command(self, line: str) -> None:
         """Run a ``/name args`` line; returns when the command ends. Unknown commands and errors are reported.
@@ -322,17 +336,18 @@ class Host:
         return self._app.cancelled.is_set()
 
     def next_queued(self) -> str | None:
-        """The next message an extension queued (``ctx.queue_user_message``), removed from the queue; ``None`` if none.
+        """The next message that waits to be sent, removed from its queue: the user's (:meth:`queue_message`) before the
+        extensions' (``ctx.queue_user_message``); ``None`` if none.
 
         Send it with :meth:`submit` (or :meth:`run_command`) as soon as no turn or command is running.
         """
         return self._app.take_queued()
 
     def queue_message(self, text: str) -> None:
-        """Queue ``text`` behind the messages already queued, to be sent with :meth:`next_queued` once the turn
-        or command in progress ends. Unlike ``ctx.queue_user_message`` it does not ask the frontend to send it."""
-        self._app.queued.append(text)
+        """Take ``text``, which the user sent while a turn or command runs. A turn hands it to the model with the next
+        tool results (``Frontend.steered``); if none come, :meth:`next_queued` returns it once the turn ends."""
+        self._app.steering.append(text)
 
     def queued_messages(self) -> list[str]:
         """The messages waiting to be sent, oldest first (a copy)."""
-        return list(self._app.queued)
+        return [*self._app.steering, *self._app.queued]

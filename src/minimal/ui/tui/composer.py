@@ -14,6 +14,8 @@ Keys in the composer:
   :attr:`~minimal.extensions.registry.Command.complete`. ``Up``/``Down`` move in the popup, ``Tab`` puts the highlighted
   one in the text (and the next one on the next press), ``Enter`` accepts a file, ``Esc`` closes it.
 - ``Right`` (or ``Tab`` without a popup) accepts the ghost completion of a command name.
+- ``Ctrl+V`` with a picture on the clipboard, or dropping a picture file on the terminal, puts an ``[image N]`` mark in
+  the text; the picture goes with the message.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from textual import events
+from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
@@ -33,6 +35,7 @@ from textual.widgets import Static, TextArea
 from minimal.core import mentions
 from minimal.core.history import DEFAULT_SIZE, PromptHistory, history_path
 from minimal.core.host import Host
+from minimal.ui.paste import clipboard_picture, dropped_picture
 from minimal.ui.tui import theme
 
 DEFAULT_MAX_LINES = 8
@@ -302,6 +305,37 @@ class Composer(TextArea):
         elif key == "escape" and self.popup.items:
             self._stop(event)
             self._close_popup()
+
+    # --- pictures -------------------------------------------------------------
+
+    def _insert_picture(self, data: bytes) -> None:
+        """Put the mark of the picture ``data`` at the cursor, or say why it cannot be attached."""
+        try:
+            mark = self.host.add_picture(data)
+        except ValueError as e:
+            self.app.notify(f"Picture not attached: {e}", severity="warning", markup=False)
+            return
+        self.replace(f"{mark} ", *sorted(self.selection))
+
+    async def _on_paste(self, event: events.Paste) -> None:
+        """Attach a dropped picture; any other text is left to ``TextArea``, whose own handler Textual calls next."""
+        picture = dropped_picture(event.text)
+        if picture is not None:
+            event.stop()
+            event.prevent_default()
+            self._insert_picture(picture)
+
+    def action_paste(self) -> None:
+        """Paste the picture on the system clipboard if there is one, else the text last copied in the interface."""
+        self._paste_clipboard()
+
+    @work(thread=True, exclusive=True, group="paste")
+    def _paste_clipboard(self) -> None:
+        picture = clipboard_picture()  # runs a program: off the UI thread
+        if picture is not None:
+            self.app.call_from_thread(self._insert_picture, picture)
+        else:
+            self.app.call_from_thread(super().action_paste)
 
     @staticmethod
     def _stop(event: events.Key) -> None:

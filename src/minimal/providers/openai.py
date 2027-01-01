@@ -42,7 +42,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Iterable
 
-from minimal.providers.base import ProviderSpec, Reply, TextCallback, Usage, image_source, image_summary, result_text
+from minimal.providers.base import ProviderSpec, Reply, TextCallback, Usage, image_source, image_summary, result_text, stream_hook
 
 
 _REASONING_MODEL = re.compile(r"(^|/)(o\d|gpt-5)")
@@ -192,6 +192,7 @@ def read_chunks(chunks: Iterable[Any], on_text: TextCallback | None) -> Reply:
     the agent loop does not run those. A call with invalid arguments keeps ``{}`` as its input. Reasoning the server
     streams (see the module docstring) comes first, as a ``thinking`` block.
     """
+    thinking, tool_input = stream_hook(on_text, "thinking"), stream_hook(on_text, "tool_input")
     text = ""
     reasoning = ""
     calls: dict[int, dict] = {}
@@ -211,6 +212,7 @@ def read_chunks(chunks: Iterable[Any], on_text: TextCallback | None) -> Reply:
         thought = getattr(choice.delta, "reasoning_content", None) or getattr(choice.delta, "reasoning", None)
         if isinstance(thought, str):
             reasoning += thought
+            thinking(thought)
         if choice.delta.content:
             text += choice.delta.content
             if on_text:
@@ -222,6 +224,7 @@ def read_chunks(chunks: Iterable[Any], on_text: TextCallback | None) -> Reply:
             if piece.function is not None:
                 call["name"] += piece.function.name or ""
                 call["arguments"] += piece.function.arguments or ""
+                tool_input(call["id"] or f"call_{piece.index}", call["name"], piece.function.arguments or "")
         if choice.finish_reason:
             finish_reason = choice.finish_reason
 

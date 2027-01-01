@@ -68,19 +68,15 @@ def _has_tool_use(message: dict) -> bool:
     )
 
 
-def only_tool_results(message: dict) -> bool:
-    """Whether ``message`` carries tool output and nothing the user wrote."""
+def has_tool_results(message: dict) -> bool:
+    """Whether ``message`` answers tool calls. It may also hold what the user wrote while they ran."""
     content = message.get("content")
-    return (
-        isinstance(content, list)
-        and bool(content)
-        and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
-    )
+    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
 
 
 def user_prompts(messages: list[dict]) -> list[int]:
-    """Indexes of the messages the user wrote (not the ``tool_result`` messages that carry tool output), oldest first."""
-    return [i for i, m in enumerate(messages) if m.get("role") == "user" and not only_tool_results(m)]
+    """Indexes of the messages that start a turn of the user's (not the ``tool_result`` ones), oldest first."""
+    return [i for i, m in enumerate(messages) if m.get("role") == "user" and not has_tool_results(m)]
 
 
 def prompt_text(message: dict) -> str:
@@ -399,7 +395,7 @@ def preview(id: str) -> str:
                 content = title
             else:
                 rest = itertools.chain([first], records)
-                content = next((r.get("content") for r in rest if r is not None and not _is_header(r)), None)
+                content = next((prompt_text(r) for r in rest if r is not None and not _is_header(r)), None)
     except (OSError, ValueError, AttributeError):
         return ""
     return " ".join(content.split())[:60] if isinstance(content, str) else ""
@@ -454,7 +450,7 @@ def _scan(file: Path) -> tuple[dict, str, int]:
                 header = record  # type: ignore[assignment]
                 continue
             count += 1
-            if not preview and isinstance(record, dict) and record.get("role") == "user" and not only_tool_results(record):
+            if not preview and isinstance(record, dict) and record.get("role") == "user" and not has_tool_results(record):
                 preview = " ".join(prompt_text(record).split())[:_PREVIEW_CHARS]
     if last and not last.endswith(b"\n"):  # a cut-off last line is not a message
         try:

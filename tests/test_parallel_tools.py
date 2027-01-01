@@ -286,6 +286,7 @@ class TurnLimitTest(TempDirTest):
         app.frontend = SimpleNamespace(
             text=lambda c: None, tool_call=lambda c: None, tool_result=lambda c, r: None, turn_end=errors.append,
             reloaded=lambda: None, notify=lambda t, k: None, queued=lambda: None, mode_changed=lambda: None,
+            request_start=lambda: None, thinking=lambda c: None, tool_input=lambda i, n, c: None,
         )
         app.run_turn("go")
         return errors[0]
