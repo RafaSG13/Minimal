@@ -62,8 +62,11 @@ src/minimal/         packages from the bottom up; each imports only from the one
     history.py       the project's prompt history (Up/Down in the composer)
     mentions.py      @file mentions: project files to complete, files attached to a message
     prompt.md        packaged base prompt
+    extending.md     the guide to writing extensions, read by the model on demand
   ui/
     commands.py      slash commands (/help, /provider, /reload, /settings, /trust, /ext, …)
+    headless.py      minimal -p: one prompt without the interface
+    paste.py         pictures pasted or dropped into the prompt
     setup.py         onboarding wizard: provider, login or API key, model
     export.py        /copy and /export: assistant texts, the session as Markdown, the clipboard tools
     tui/             the Textual terminal UI: app (MinimalTui, run_tui), composer (prompt, history, completion), palette, widgets, dialogs, markdown, theme
