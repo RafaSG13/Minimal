@@ -48,7 +48,7 @@ SCOPES = ("global", "project", "local")
 RULE_RE = re.compile(r"^([A-Za-z0-9_\-]+)(?:\((.*)\))?$", re.DOTALL)
 """A permission rule: ``name`` or ``name(pattern)`` (see :mod:`minimal.core.permissions`)."""
 
-GLOBAL_ONLY = ("marketplaces", "prompt.base", "ui.css")
+GLOBAL_ONLY = ("marketplaces", "prompt.base")
 """Keys read only from :data:`SETTINGS_FILE`: a project must not choose where code, the base prompt or a stylesheet comes from."""
 
 RISKY = ("permissions.allow", "extensions.disabled", "extensions.settings")
@@ -106,7 +106,7 @@ def _is_max_tokens(value: object) -> bool:
 
 
 UI_AREAS = ("top", "bottom", "sidebar", "left", "footer")
-"""Where a widget or panel can be placed in the terminal UI (``ui.widgets``; :data:`~minimal.extensions.registry.WIDGET_AREAS`)."""
+"""Where a panel can be placed in the terminal UI (``ui.widgets``; :data:`~minimal.extensions.registry.WIDGET_AREAS`)."""
 
 UI_STATUS_SIDES = ("left", "right")
 """Where a status-line segment can be placed (``ui.status``; :data:`~minimal.extensions.registry.STATUS_SIDES`)."""
@@ -121,7 +121,7 @@ UI_SIDEBAR_WIDTHS = (20, 80)
 """Smallest and largest ``ui.sidebar_width``."""
 
 UI_WIDGET_HEIGHTS = (1, 100)
-"""Fewest and most rows of a widget's ``ui.widgets`` ``height``."""
+"""Fewest and most rows of a panel's ``ui.widgets`` ``height``."""
 
 UI_GLYPH_LENGTHS = (1, 3)
 """Fewest and most characters of ``ui.prompt_glyph``."""
@@ -193,7 +193,6 @@ _UI_TYPES = {
     "ui.keys": (_is_ui_keys, 'an object mapping action names to key names ("" unbinds)'),
     "ui.prompt_glyph": (_is_prompt_glyph, "1 to 3 printable characters"),
     "ui.placeholder": (lambda v: isinstance(v, str), "a string"),
-    "ui.css": (lambda v: isinstance(v, str) and bool(v), "a path (relative to ~/.minimal) of a Textual CSS file"),
     "ui.density": (_is_choice(*UI_DENSITIES), "one of " + ", ".join(UI_DENSITIES)),
 }
 
@@ -567,12 +566,6 @@ class Settings:
     def ui_placeholder(self) -> str | None:
         """``ui.placeholder``; ``None`` if unset (the built-in hint)."""
         return self.scalar("ui.placeholder")[0]
-
-    @property
-    def ui_css(self) -> Path | None:
-        """The user stylesheet (``ui.css``, global only): relative to :data:`HOME_DIR`, ``~`` allowed; ``None`` if unset."""
-        value = self._global().get("ui.css")
-        return None if value is None else HOME_DIR / Path(value).expanduser()
 
     def ui_map(self, key: str) -> dict[str, Any]:
         """``ui.widgets``, ``ui.status`` or ``ui.keys``: each layer's entries update the lower ones, entry by entry.

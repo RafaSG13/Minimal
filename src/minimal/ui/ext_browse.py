@@ -1,13 +1,8 @@
-"""What the ``/ext`` picker shows, and the state its full-screen browser (:mod:`minimal.ui.tui.ext_screen`) keeps.
-
-Text only, no Textual: the same labels serve the prompt-by-prompt picker of a console frontend and the terminal UI's
-screen, which is why they live here and not in :mod:`minimal.ui.commands` or the screen.
-"""
+"""What the ``/ext`` picker shows of a marketplace's items: labels for its lists and the details beside them."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from minimal.extensions import loader, marketplace
@@ -18,8 +13,6 @@ CATEGORY_LABELS = {"extensions": "Extensions", "themes": "Themes", "tools": "Too
 
 GONE = "gone"
 """The pseudo-category of installed items their marketplace no longer offers."""
-
-GONE_LABEL = "No longer offered"
 
 
 def marketplace_label(url: str) -> str:
@@ -77,7 +70,7 @@ def category_label(category: str, entries: list[marketplace.Entry]) -> str:
 
 
 def entry_key(entry: marketplace.Entry) -> str:
-    """The id of an extension in the browser: ``category/name``."""
+    """The id of an extension in the list: ``category/name``."""
     return f"{entry.listing.category}/{entry.listing.name}"
 
 
@@ -98,7 +91,7 @@ def status_text(entry: marketplace.Entry) -> str:
 
 
 def entry_detail(entry: marketplace.Entry) -> str:
-    """Everything the marketplace says about an extension, for the browser's detail pane."""
+    """Everything the marketplace says about an extension, for the pane beside the list."""
     listing = entry.listing
     head = [listing.name, f"{CATEGORY_LABELS.get(listing.category, listing.category)} · version {listing.version or '?'}"]
     if listing.api:
@@ -133,7 +126,7 @@ def entry_detail(entry: marketplace.Entry) -> str:
 
 
 def gone_detail(orphan: marketplace.Orphan, url: str) -> str:
-    """The detail pane for an installed copy that its marketplace no longer offers."""
+    """The details of an installed copy that its marketplace no longer offers."""
     return "\n".join(
         [
             orphan.name,
@@ -144,47 +137,3 @@ def gone_detail(orphan: marketplace.Orphan, url: str) -> str:
             str(orphan.path),
         ]
     )
-
-
-@dataclass
-class Catalog:
-    """A marketplace's items and its dropped ones, as fetched."""
-
-    entries: list[marketplace.Entry]
-    gone: list[marketplace.Orphan]
-
-    def by_category(self) -> dict[str, list[marketplace.Entry]]:
-        grouped: dict[str, list[marketplace.Entry]] = {}
-        for entry in self.entries:
-            grouped.setdefault(entry.listing.category, []).append(entry)
-        return grouped
-
-    def installed_keys(self) -> set[str]:
-        """The ids ticked when nothing is changed: what is installed, and every dropped copy."""
-        return {entry_key(e) for e in self.entries if e.installed} | {gone_key(o) for o in self.gone}
-
-    def changes(self, ticked: set[str]) -> int:
-        """How many ids differ between ``ticked`` and what is installed."""
-        return len(ticked ^ self.installed_keys())
-
-
-@dataclass
-class ExtBrowseState:
-    """What the browser remembers while ``/ext`` applies a selection and reopens it."""
-
-    url: str | None = None
-    """The marketplace to reopen in; ``None`` for the marketplace list."""
-    category: str | None = None
-    """The category filter to reopen with; ``None`` for all of them."""
-    catalogs: dict[str, Catalog] = field(default_factory=dict)
-    """The marketplaces opened so far, so going back and forth does not fetch them again."""
-    ticks: dict[str, set[str]] = field(default_factory=dict)
-    """Per marketplace, the ids ticked so far (the installed ones until the user changes something)."""
-
-
-@dataclass
-class ExtBrowseResult:
-    """The user asked to apply the ticks of one marketplace."""
-
-    url: str
-    ticked: set[str]

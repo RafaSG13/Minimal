@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 
 __version__ = "1.2"
-__api__ = "2.3"
+__api__ = "3"
 
 
 def register(minimal):

@@ -2,7 +2,7 @@
 
 :class:`App` is internal: extensions see it through :attr:`App.context`, the
 :class:`~minimal.core.context.Context` passed as ``ctx`` to their tools, slash
-commands, events and widgets. Built-in slash commands get the same ``ctx``.
+commands, events and panels. Built-in slash commands get the same ``ctx``.
 
 What the user sees goes through a :class:`Frontend`: the terminal UI's, or
 :class:`ConsoleFrontend` (plain stdout, the default of an :class:`App` built without one).
@@ -85,7 +85,7 @@ EXTENDING_FILE = Path(__file__).with_name("extending.md")
 
 SELF_EXTEND_PROMPT = (
     "You can extend minimal, the harness you are running in, with Python extensions: tools, slash commands, event hooks, "
-    "model providers, modes, themes, and panels or widgets of the terminal UI. Before you write or edit one, read the "
+    "model providers, modes, themes, and panels of the terminal UI. Before you write or edit one, read the "
     "guide {guide_path}; the API itself is in {facade_path} (minimal) and {context_path} (ctx), and its __api__ is "
     '"{api_major}". Extensions go in {global_dir}/<name>.py, or {project_dir}/<name>.py when the user wants it only for '
     "this project. Afterwards call reload_extensions and fix any reported errors."
@@ -288,10 +288,6 @@ class Frontend(Protocol):
         """Ask for one line of text; return it stripped, or ``None`` if empty, cancelled or ``timeout`` seconds
         (``None``: never) passed. API 2.4."""
 
-    def screen(self, factory: Callable[[Callable[[Any], None]], Any], timeout: float | None = None) -> Any:
-        """Show the modal screen ``factory(dismiss)`` builds and return the value passed to ``dismiss`` (``None``:
-        cancelled, quit or ``timeout`` seconds passed). A frontend without screens raises ``RuntimeError``. API 2.4."""
-
     def pick(
         self,
         title: str,
@@ -322,10 +318,7 @@ class Frontend(Protocol):
         """The marked messages as ``(index, label)``, by index. API 2.4."""
 
     def reloaded(self) -> None:
-        """Extensions were reloaded (widgets may have changed)."""
-
-    def widget(self, name: str) -> object | None:
-        """The widget the frontend created for extension widget ``name``; ``None`` if it shows none."""
+        """Extensions were reloaded (panels may have changed)."""
 
     def notify(self, text: str, kind: str) -> None:
         """Show a short notice; ``kind`` is ``"info"``, ``"warning"`` or ``"error"``."""
@@ -338,7 +331,7 @@ class Frontend(Protocol):
 
     def invalidate(self) -> None:
         """Something an extension shows changed (``ctx.invalidate()``), from any thread: redraw its panels, status
-        segments and widgets soon. Cheap and coalesced; a frontend that draws nothing of the kind ignores it. API 2.3."""
+        segments soon. Cheap and coalesced; a frontend that draws nothing of the kind ignores it. API 2.3."""
 
     def theme_name(self) -> str | None:
         """The name of the colour theme the frontend shows (``ctx.theme``); ``None`` if it has none. API 2.3."""
@@ -379,22 +372,13 @@ class Frontend(Protocol):
         """Add ``text`` to the conversation as a block of ``kind`` (``"output"`` or ``"error"``); a frontend that has
         suspended itself for a terminal command shows it once it is back. May be called from any thread. API 2.4."""
 
-    def focus_widget(self, name: str, hold: bool) -> bool:
-        """Give the keyboard focus to the widget shown for extension widget ``name`` (or its first focusable part);
-        with ``hold`` the frontend does not move the focus back to the prompt box when a turn or command ends, until
-        the widget goes away or the focus leaves it. Returns whether the widget took it. API 2.4."""
-
-    def focus_composer(self) -> None:
-        """Give the keyboard focus to the prompt box and drop any hold of :meth:`focus_widget`. API 2.4."""
-
-
 class ExitRepl(Exception):
     """Raised by a command (``/exit``) to quit the interactive UI."""
 
 
 def console_terminal_write(data: str) -> bool:
     """Write ``data`` to the real terminal when there is one: ``sys.__stdout__`` is a tty and nothing has replaced
-    ``sys.stdout`` (while the UI runs, stdout is Textual's capture, so this cannot write into the middle of its output).
+    ``sys.stdout`` (while the UI runs, stdout goes to the transcript, so this cannot write into the middle of its output).
 
     Returns:
         Whether ``data`` was written.
@@ -508,17 +492,6 @@ class ConsoleFrontend:
             return None
         return answer or None
 
-    def screen(self, factory: Callable[[Callable[[Any], None]], Any], timeout: float | None = None) -> Any:
-        """A custom screen needs the terminal UI.
-
-        Raises:
-            RuntimeError: always.
-        """
-        raise RuntimeError(
-            "ctx.ui.screen needs the terminal UI, called from a worker thread "
-            "(not the plain terminal, a terminal=True command or a widget callback)"
-        )
-
     def pick(
         self,
         title: str,
@@ -557,9 +530,6 @@ class ConsoleFrontend:
     def reloaded(self) -> None:
         pass
 
-    def widget(self, name: str) -> object | None:
-        return None
-
     def notify(self, text: str, kind: str) -> None:
         """On stderr: ``info`` as is, ``warning``/``error`` coloured and prefixed with the kind."""
         text = _visible(text)
@@ -593,13 +563,6 @@ class ConsoleFrontend:
         """On stdout, or on stderr for ``error``."""
         print(_visible(text), file=sys.stderr if kind == "error" else sys.stdout, flush=True)
 
-    def focus_widget(self, name: str, hold: bool) -> bool:
-        """A console shows no widgets."""
-        return False
-
-    def focus_composer(self) -> None:
-        """A console has no focus to move."""
-
     def set_theme(self, name: str) -> bool:
         """A console has no themes: ``False``."""
         return False
@@ -628,7 +591,7 @@ class App:
         provider: Current model integration (``/provider`` changes it).
         provider_name: Registry name of ``provider``.
         model: Current model name (``/model`` changes it).
-        registry: Tools, commands, providers, event handlers and widgets.
+        registry: Tools, commands, providers, event handlers and panels.
         session: Current session (``/new`` and ``/resume`` replace it).
         cwd: Working directory for tools and the system prompt.
         auto_approve: Run ``write``/``edit``/``bash`` without asking.

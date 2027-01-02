@@ -132,7 +132,7 @@ function Choice({ dialog, answer }: Props) {
   const preview = useStore((s) => s.preview)
   const options = dialog.options ?? []
   const many = dialog.kind === "choose_many"
-  const filter = dialog.kind === "pick" && dialog.filter !== false
+  const filter = dialog.filter ?? dialog.kind === "pick"
   const [query, setQuery] = useState("")
   const [selected, setSelected] = useState(0)
   const [ticked, setTicked] = useState<Record<string, boolean>>(() => Object.fromEntries(options.map((o) => [o.value, o.checked ?? false])))

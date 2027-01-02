@@ -188,7 +188,7 @@ class PromptSectionsTest(unittest.TestCase):
         ext_dir = Path(self.cwd, "global")
         ext_dir.mkdir()
         (ext_dir / "tweak.py").write_text(
-            '__api__ = "2.2"\n'
+            '__api__ = "3"\n'
             "def register(minimal):\n"
             '    minimal.register_prompt_section("rules", lambda ctx: "Rules for " + ctx.cwd, replace="extending")\n'
             '    minimal.remove_prompt_section("environment")\n'

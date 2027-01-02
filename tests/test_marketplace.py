@@ -24,7 +24,7 @@ from minimal.ui.commands import register_builtin_commands
 HELLO = '''"""Say hello."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -34,7 +34,7 @@ def register(minimal):
 OCEAN = '''"""Deep blue dark theme."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -44,7 +44,7 @@ def register(minimal):
 HELLO_TOOL = '''"""Another hello, as a tool."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -56,7 +56,7 @@ PKG_INIT = '''"""A package extension."""
 from .helpers import REPLY
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -66,7 +66,7 @@ def register(minimal):
 RISKY = '''"""Run a command."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 import subprocess
 
@@ -77,8 +77,8 @@ def register(minimal):
 
 
 def item(doc="An item.", extra=""):
-    """The source of a valid marketplace item (API 2)."""
-    return f'"""{doc}"""\n\n__version__ = "1.0"\n__api__ = "2"\n{extra}\n\ndef register(minimal):\n    pass\n'
+    """The source of a valid marketplace item (API 3)."""
+    return f'"""{doc}"""\n\n__version__ = "1.0"\n__api__ = "3"\n{extra}\n\ndef register(minimal):\n    pass\n'
 
 
 def git(*args, cwd=None):
@@ -255,6 +255,24 @@ class MarketplaceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "__tags__ must be a list of lowercase tags"):
                 marketplace.describe(bad)
 
+    def test_ext_in_an_interface_is_one_list_with_details(self):
+        self.push_file("extensions/guard.py", item("Block things."))
+        seen = {}
+
+        def browse(title, options, preview):
+            seen.update(options=options, guard=preview("extensions/guard"))
+            return ["extensions/hello"]
+
+        with mock.patch.object(ScriptedFrontend, "browse", staticmethod(browse), create=True):
+            _, out = self.run_ext({"Marketplace": str(self.bare), "Install": "global", "Allow": True})
+        self.assertIn(("extensions/guard", "guard", "extensions", False), seen["options"])
+        self.assertIn("Block things.\n\nNot installed", seen["guard"])
+        self.assertIn("Installed hello at", out)
+
+        with mock.patch.object(ScriptedFrontend, "browse", staticmethod(browse), create=True):
+            self.run_ext({"Marketplace": str(self.bare)})
+        self.assertIn(("extensions/hello", "hello", "extensions · installed", True), seen["options"])
+
     def test_ext_search_command_lists_matches_from_every_marketplace(self):
         self.push_file("extensions/guard.py", item("Block things.", '__tags__ = ["safety"]'))
         with mock.patch.object(marketplace, "DEFAULT_URL", str(self.bare)):
@@ -346,7 +364,7 @@ class MarketplaceTest(unittest.TestCase):
         self.assertTrue((self.global_dir / "hello.py").exists() and by_hand.exists())
 
     def test_picker_labels_and_skips_an_extension_for_another_api(self):
-        self.push_file("extensions/future.py", HELLO.replace('__api__ = "2"', '__api__ = "9"'))
+        self.push_file("extensions/future.py", HELLO.replace('__api__ = "3"', '__api__ = "9"'))
         ui, out = self.run_ext(
             {"Marketplace": str(self.bare), "Category": "extensions", "Extensions": ["hello", "future"], "Install": "global", "Allow": True}
         )
@@ -501,7 +519,7 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_publish_pushes_branch(self):
         path = self.tmp / "greet.py"
-        path.write_text('"""Greet people."""\n\n__version__ = "1.0"\n__api__ = "2"\n\n\ndef register(minimal):\n    pass\n')
+        path.write_text('"""Greet people."""\n\n__version__ = "1.0"\n__api__ = "3"\n\n\ndef register(minimal):\n    pass\n')
         real_git = shutil.which("git")
         with mock.patch.object(marketplace.shutil, "which", lambda cmd: real_git if cmd == "git" else None):
             message = marketplace.publish(path)
@@ -519,7 +537,7 @@ class MarketplaceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"register\(minimal\)"):
             marketplace.publish(no_register)
         good = self.tmp / "good.py"
-        good.write_text('"""Good."""\n\n__version__ = "1.0"\n__api__ = "2"\n\n\ndef register(minimal):\n    pass\n')
+        good.write_text('"""Good."""\n\n__version__ = "1.0"\n__api__ = "3"\n\n\ndef register(minimal):\n    pass\n')
         with self.assertRaisesRegex(ValueError, "invalid extension name"):
             marketplace.publish(good, "Bad-Name")
 
@@ -587,7 +605,7 @@ class MarketplaceTest(unittest.TestCase):
         self.assertEqual(branches, "")
 
     def test_listing_without_version_is_rejected_and_skipped(self):
-        unversioned = '"""No version."""\n__api__ = "2"\n\n\ndef register(minimal):\n    pass\n'
+        unversioned = '"""No version."""\n__api__ = "3"\n\n\ndef register(minimal):\n    pass\n'
         self.push_file("extensions/plain.py", unversioned)
         self.assertEqual([x.name for x in marketplace.search()], ["hello"])
         path = self.tmp / "plain.py"
@@ -616,7 +634,7 @@ class MarketplaceTest(unittest.TestCase):
         self.assertFalse(dest.exists())
 
     def test_incompatible_listing_is_not_installed(self):
-        self.push_file("extensions/future.py", HELLO.replace('__api__ = "2"', '__api__ = "9"'))
+        self.push_file("extensions/future.py", HELLO.replace('__api__ = "3"', '__api__ = "9"'))
         [listing] = [x for x in marketplace.search() if x.name == "future"]
         self.assertFalse(listing.compatible)
         self.assertEqual(listing.api, "9")
@@ -627,7 +645,7 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_compatible_listing_has_no_problem(self):
         [listing] = marketplace.search("hello")
-        self.assertEqual((listing.api, listing.problem, listing.compatible), ("2", None, True))
+        self.assertEqual((listing.api, listing.problem, listing.compatible), ("3", None, True))
 
     def run_ext_cli(self, args):
         out, err = io.StringIO(), io.StringIO()
@@ -660,7 +678,7 @@ class MarketplaceTest(unittest.TestCase):
         digest = hashlib.sha256(HELLO.encode()).hexdigest()
         self.assertEqual(
             self.lock(),
-            {"hello": {"marketplace": str(self.bare), "commit": self.head(), "version": "1.0", "api": "2", "sha256": digest}},
+            {"hello": {"marketplace": str(self.bare), "commit": self.head(), "version": "1.0", "api": "3", "sha256": digest}},
         )
         self.assertEqual((self.global_dir / ".lock.json").stat().st_mode & 0o777, 0o600)
         registry = Registry()
@@ -688,10 +706,10 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_an_older_compatible_version_is_offered_and_installed(self):
         compatible = self.head()
-        self.push_hello(HELLO.replace('"1.0"', '"2.0"').replace('__api__ = "2"', '__api__ = "9"'))
+        self.push_hello(HELLO.replace('"1.0"', '"2.0"').replace('__api__ = "3"', '__api__ = "9"'))
 
         [listing] = marketplace.search("hello")
-        self.assertEqual((listing.version, listing.api, listing.compatible), ("1.0", "2", True))
+        self.assertEqual((listing.version, listing.api, listing.compatible), ("1.0", "3", True))
         [release] = marketplace.releases("hello")
         self.assertEqual((release.commit, release.newer.api), (compatible, "9"))
         entry = self.entry("hello")
@@ -709,17 +727,17 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_global_review_scans_the_older_version_it_installs(self):
         self.push_file("extensions/risky.py", RISKY)
-        self.push_file("extensions/risky.py", HELLO.replace('__api__ = "2"', '__api__ = "9"'))  # HEAD: harmless, API 9
+        self.push_file("extensions/risky.py", HELLO.replace('__api__ = "3"', '__api__ = "9"'))  # HEAD: harmless, API 9
         picked = {"Marketplace": str(self.bare), "Category": "extensions", "Extensions": ["risky"], "Install": "global"}
         _, out = self.run_ext({**picked, "Allow": False})
-        self.assertIn("runs commands", out)  # the scan is of the API 2 version, not of HEAD
+        self.assertIn("runs commands", out)  # the scan is of the API 3 version, not of HEAD
         self.assertFalse((self.global_dir / "risky.py").exists())
 
     def test_an_older_compatible_package_version_is_installed(self):
         self.push_file("tools/pkg/__init__.py", PKG_INIT)
         self.push_file("tools/pkg/helpers.py", 'REPLY = "v1"\n')
         old = self.head()
-        self.push_file("tools/pkg/__init__.py", PKG_INIT.replace('__api__ = "2"', '__api__ = "9"'))
+        self.push_file("tools/pkg/__init__.py", PKG_INIT.replace('__api__ = "3"', '__api__ = "9"'))
         self.push_file("tools/pkg/helpers.py", 'REPLY = "v2"\n')
 
         dest, _ = marketplace.install("pkg")
@@ -728,8 +746,8 @@ class MarketplaceTest(unittest.TestCase):
         self.assertEqual(self.entry("pkg").outdated, [])
 
     def test_an_extension_with_no_compatible_version_stays_listed_but_is_not_installed(self):
-        self.push_file("extensions/future.py", HELLO.replace('__api__ = "2"', '__api__ = "9"'))
-        self.push_file("extensions/future.py", HELLO.replace('__api__ = "2"', '__api__ = "8"'))
+        self.push_file("extensions/future.py", HELLO.replace('__api__ = "3"', '__api__ = "9"'))
+        self.push_file("extensions/future.py", HELLO.replace('__api__ = "3"', '__api__ = "8"'))
         [release] = marketplace.releases("future")
         self.assertEqual((release.listing.compatible, release.listing.api, release.commit), (False, "8", self.head()))
         with self.assertRaisesRegex(ValueError, "future: written for minimal API 8"):
@@ -830,20 +848,20 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_describe_requires_an_api(self):
         path = self.tmp / "noapi.py"
-        path.write_text(HELLO.replace('__api__ = "2"\n', ""))
-        with self.assertRaisesRegex(ValueError, r'noapi\.py: set __api__ = "2"; the minimal API it is written for'):
+        path.write_text(HELLO.replace('__api__ = "3"\n', ""))
+        with self.assertRaisesRegex(ValueError, r'noapi\.py: set __api__ = "3"; the minimal API it is written for'):
             marketplace.describe(path)
         with self.assertRaisesRegex(ValueError, "set __api__"):
             marketplace.publish(path)
 
     def test_describe_rejects_a_malformed_api(self):
         path = self.tmp / "badapi.py"
-        path.write_text(HELLO.replace('__api__ = "2"', '__api__ = "one"'))
+        path.write_text(HELLO.replace('__api__ = "3"', '__api__ = "one"'))
         with self.assertRaisesRegex(ValueError, "badapi.py: invalid __api__ 'one'"):
             marketplace.describe(path)
 
     def test_listing_without_api_is_skipped_by_search(self):
-        self.push_file("extensions/noapi.py", HELLO.replace('__api__ = "2"\n', ""))
+        self.push_file("extensions/noapi.py", HELLO.replace('__api__ = "3"\n', ""))
         self.assertEqual([x.name for x in marketplace.search()], ["hello"])
 
     def test_only_the_category_folders_are_listed(self):
@@ -896,7 +914,7 @@ class MarketplaceTest(unittest.TestCase):
     def test_an_older_version_of_an_item_is_found_by_its_path(self):
         self.push_file("widgets/fancy.py", item("A fancy widget.", extra="# v1\n"))
         old = self.head()
-        newer = item("A fancy widget.", extra="# v2\n").replace('__api__ = "2"', '__api__ = "9"')
+        newer = item("A fancy widget.", extra="# v2\n").replace('__api__ = "3"', '__api__ = "9"')
         self.push_file("widgets/fancy.py", newer)
         [release] = marketplace.releases("fancy")
         self.assertEqual((release.commit, release.newer.api), (old, "9"))
@@ -921,15 +939,15 @@ class CheckTest(unittest.TestCase):
             folder = root / "extensions"
             folder.mkdir(parents=True)
             (folder / "hello.py").write_text(HELLO)
-            (folder / "nodoc.py").write_text('__version__ = "1.0"\n__api__ = "2"\n\ndef register(minimal):\n    pass\n')
-            (folder / "future.py").write_text(HELLO.replace('__api__ = "2"', '__api__ = "9"'))
-            (folder / "needs.py").write_text('"""Needs a module."""\n__version__ = "1.0"\n__api__ = "2"\nimport not_installed_anywhere\ndef register(minimal):\n    pass\n')
+            (folder / "nodoc.py").write_text('__version__ = "1.0"\n__api__ = "3"\n\ndef register(minimal):\n    pass\n')
+            (folder / "future.py").write_text(HELLO.replace('__api__ = "3"', '__api__ = "9"'))
+            (folder / "needs.py").write_text('"""Needs a module."""\n__version__ = "1.0"\n__api__ = "3"\nimport not_installed_anywhere\ndef register(minimal):\n    pass\n')
             lines, ok = marketplace.check([root])
         self.assertFalse(ok)
         self.assertEqual(
             lines,
             [
-                f"FAIL extensions/future: written for minimal API 9, this minimal has API {API_VERSION}: install a version of it made for API 2",
+                f"FAIL extensions/future: written for minimal API 9, this minimal has API {API_VERSION}: install a version of it made for API 3",
                 "ok   extensions/hello 1.0",
                 "WARN extensions/needs: needs not_installed_anywhere",
                 "FAIL extensions/nodoc: add a module docstring; its first line is the marketplace description",
@@ -939,7 +957,7 @@ class CheckTest(unittest.TestCase):
     def test_broken_import_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "broken.py")
-            path.write_text('"""Broken."""\n__version__ = "1.0"\n__api__ = "2"\nfrom math import does_not_exist\ndef register(minimal):\n    pass\n')
+            path.write_text('"""Broken."""\n__version__ = "1.0"\n__api__ = "3"\nfrom math import does_not_exist\ndef register(minimal):\n    pass\n')
             [line], ok = marketplace.check([path])
         self.assertFalse(ok)
         self.assertTrue(line.startswith("FAIL "), line)
@@ -950,7 +968,7 @@ class CheckTest(unittest.TestCase):
             path = Path(tmp, "extensions", "hint.py")
             path.parent.mkdir()
             path.write_text(
-                '"""Needs a module."""\n__version__ = "1.0"\n__api__ = "2"\n\n\ndef register(minimal):\n'
+                '"""Needs a module."""\n__version__ = "1.0"\n__api__ = "3"\n\n\ndef register(minimal):\n'
                 '    raise ImportError("install it", name="not_installed_anywhere")\n'
             )
             lines, ok = marketplace.check([path])
@@ -960,7 +978,7 @@ class CheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "wraps.py")
             path.write_text(
-                '"""Wraps ext_search."""\n__version__ = "1.0"\n__api__ = "2"\n\n\ndef register(minimal):\n'
+                '"""Wraps ext_search."""\n__version__ = "1.0"\n__api__ = "3"\n\n\ndef register(minimal):\n'
                 '    search = minimal.tools["ext_search"]\n'
                 '    minimal.register_tool("my_search", lambda input, ctx: search.run(input, ctx))\n'
             )
@@ -1028,7 +1046,7 @@ class CheckTest(unittest.TestCase):
 NEEDS_DEPS = '''"""Needs packages."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 __dependencies__ = DEPS
 
 
@@ -1079,7 +1097,7 @@ class DependenciesTest(unittest.TestCase):
         )
 
     def listing(self, name, *dependencies):
-        return marketplace.Listing(name, "d", "1.0", Path(name), "extensions", "2", None, dependencies)
+        return marketplace.Listing(name, "d", "1.0", Path(name), "extensions", "3", None, dependencies)
 
     def test_ensure_dependencies_asks_first(self):
         listings = [self.listing("a", "anthropic"), self.listing("b", "unittest_no_such_pkg_zz>=1")]

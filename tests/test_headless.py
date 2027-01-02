@@ -14,7 +14,7 @@ from pathlib import Path
 PROVIDER = '''
 """A provider that replays replies.json and writes what it was asked to requests.json."""
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 import json, time
 from pathlib import Path
 from minimal.api import Reply

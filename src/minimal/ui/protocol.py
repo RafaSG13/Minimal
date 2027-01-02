@@ -331,6 +331,7 @@ class DialogOpen(TypedDict):
     title: str
     options: NotRequired[list[Option]]
     filter: NotRequired[bool]
+    """Whether typing filters the options; if it is missing, only in ``pick``."""
     follow: NotRequired[bool]
     """Report the highlighted row with :class:`DialogHighlight`."""
     lines: NotRequired[list[Styled]]
@@ -339,7 +340,7 @@ class DialogOpen(TypedDict):
 
 
 class DialogPreview(TypedDict):
-    """Text for the side pane of a ``pick`` dialog, about the row ``value``."""
+    """Text to show beside the options, about the row ``value``."""
 
     type: Literal["dialog.preview"]
     id: int

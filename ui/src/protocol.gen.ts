@@ -284,7 +284,7 @@ export type DialogOpen = {
   saved_in?: string | null
 }
 
-/** Text for the side pane of a `pick` dialog, about the row `value`. */
+/** Text to show beside the options, about the row `value`. */
 export type DialogPreview = {
   type: "dialog.preview"
   id: number

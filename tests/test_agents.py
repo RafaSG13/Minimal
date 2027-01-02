@@ -700,7 +700,7 @@ class ModeReloadTest(ModeTest):
         path = self.tmp / "home" / "extensions" / "mymodes.py"
         path.parent.mkdir(parents=True, exist_ok=True)
         body = 'minimal.register_mode("review", description="review", tools=["a"])' if present else "pass"
-        path.write_text('__api__ = "2.2"\ndef register(minimal):\n    ' + body + "\n")
+        path.write_text('__api__ = "3"\ndef register(minimal):\n    ' + body + "\n")
 
     def test_the_mode_survives_a_reload_that_registers_it_again(self):
         self.write_mode_extension()
@@ -727,7 +727,7 @@ class ModeReloadTest(ModeTest):
         listener.write_text(
             textwrap.dedent(
                 """
-                __api__ = "2.2"
+                __api__ = "3"
                 seen = []
                 def register(minimal):
                     minimal.on("mode_change", lambda e: seen.append((e["old"], e["new"])))

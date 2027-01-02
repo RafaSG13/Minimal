@@ -1,10 +1,10 @@
-"""What tools, slash commands, event handlers and widgets of extensions receive as ``ctx``: a :class:`Context`.
+"""What tools, slash commands, event handlers and panels of extensions receive as ``ctx``: a :class:`Context`.
 
 There is one per :class:`~minimal.core.app.App`, and one more for each agent a tool starts with
 :meth:`Context.run_agent`: the ``ctx`` that agent's tools and events get. It differs from the app's only in
 :attr:`Context.agent_id`, :attr:`Context.parent_id` and :attr:`Context.cancelled` (that agent's own flag), so
 what a tool starts with it is attributed to that agent. Its properties read the app
-live, so a ``ctx`` kept by a widget always sees the current session, model and
+live, so a ``ctx`` kept by an extension always sees the current session, model and
 tools, and it is safe to use from the thread running a turn.
 """
 
@@ -100,26 +100,6 @@ class UI:
         """Ask for one line of text; return it stripped, or ``None`` if empty, cancelled or ``timeout`` seconds pass."""
         return self._app.frontend.ask_text(title, **_timeout_kwargs("ask_text", timeout))
 
-    def screen(self, factory: Callable[[Callable[[Any], None]], Any], *, timeout: float | None = None) -> Any:
-        """Show a modal Textual screen and return what it is dismissed with. API 2.4.
-
-        ``factory(dismiss)`` is called on the UI thread and returns a :class:`textual.screen.ModalScreen`; calling
-        ``dismiss(value)`` (from the screen's handlers, or any thread) closes it and makes ``value`` the result, as
-        does ``screen.dismiss(value)``. It returns ``None`` if the screen is closed without a value, the app quits or
-        ``timeout`` seconds pass (the screen is closed). ``dismiss`` does nothing after the screen closed or while
-        another screen covers it. Call it from a command, tool or event handler running in a worker thread: not from
-        the UI thread (widget callbacks, ``terminal=True`` commands), which cannot wait.
-
-        Raises:
-            RuntimeError: when minimal runs in the plain terminal: there is no screen to show, only the terminal UI has
-                them. What ``factory`` raises propagates.
-            TypeError: if ``factory`` is not callable.
-            ValueError: for a bad ``timeout``.
-        """
-        if not callable(factory):
-            raise TypeError("screen: factory must be callable: factory(dismiss) -> ModalScreen")
-        return self._app.frontend.screen(factory, **_timeout_kwargs("screen", timeout))
-
     def pick(
         self,
         title: str,
@@ -172,8 +152,7 @@ class UI:
         """Show read-only text in a scrollable box over the transcript until the user closes it with Esc. API 2.4.
 
         For help, key lists and diffs. ``content`` is text, or styled lines as ``register_panel`` renders them (a list
-        of lines, each a string, a ``(text, style)`` pair or a list of those; ``$name`` styles follow the theme), or a
-        Textual ``Content`` in the terminal UI. Returns when it is closed or after ``timeout`` seconds. The plain
+        of lines, each a string, a ``(text, style)`` pair or a list of those; ``$name`` styles follow the theme). Returns when it is closed or after ``timeout`` seconds. The plain
         terminal prints the text.
 
         Raises:
@@ -251,8 +230,8 @@ class Transcript:
         return self._app.frontend.transcript_scroll_to(message_index)
 
     def mark(self, message_index: int, label: str = "") -> None:
-        """Mark ``messages[message_index]``: its block gets a gutter in the theme's accent colour and the CSS class
-        ``-marked`` (stable, for ``register_css``), and ``label`` as its tooltip. Marking again replaces the label.
+        """Mark ``messages[message_index]``: its block gets a gutter in the theme's accent colour with
+        ``label`` above it. Marking again replaces the label.
 
         Raises:
             ValueError: for an index outside the messages.
@@ -361,7 +340,7 @@ class ContextSettings:
 
         The same rules as when settings are loaded apply: the value must have the type ``docs/settings.md`` gives
         (and, for ``extensions.settings.<id>.<name>`` of a loaded extension, satisfy its ``declare_settings`` schema),
-        ``marketplaces``, ``prompt.base`` and ``ui.css`` can only be set in the ``global`` scope, and the trust-gated
+        ``marketplaces`` and ``prompt.base`` can only be set in the ``global`` scope, and the trust-gated
         keys (``permissions.allow``, ``extensions.disabled``, ``extensions.settings``) can be written to the ``project``
         or ``local`` scope only while the project's settings are trusted. Writing one changes what ``/trust`` reviewed,
         so the reload leaves the project's trust-gated settings and extensions unapplied until the user runs ``/trust``
@@ -404,7 +383,7 @@ class ContextSettings:
 
 
 class Context:
-    """The ``ctx`` of tools, commands, events and widgets.
+    """The ``ctx`` of tools, commands, events and panels.
 
     Attributes:
         ui: Questions to the user (:class:`UI`).
@@ -421,7 +400,7 @@ class Context:
 
     @property
     def agent_id(self) -> str:
-        """The agent this ``ctx`` belongs to: ``"main"`` for the user's turn, commands and widgets, else the id of
+        """The agent this ``ctx`` belongs to: ``"main"`` for the user's turn, commands and panels, else the id of
         the ``run_agent`` agent whose tool or event handler got it."""
         return MAIN_AGENT if self._run is None else self._run.id
 
@@ -509,7 +488,7 @@ class Context:
         return self._app.set_theme(name, save=save)
 
     def invalidate(self) -> None:
-        """Ask the UI to redraw panels, status segments and widgets now. API 2.3.
+        """Ask the UI to redraw panels and status segments now. API 2.3.
 
         For code that learns of a change off the UI thread (a poller, a subscription): call it from any thread instead
         of polling with a panel ``interval``. It is cheap and coalesced: calls arriving while a redraw is already
@@ -784,7 +763,7 @@ class Context:
         API 2.4: every tool call has a slot of its own, so tools running at once (parallel ``read_only`` calls, agents)
         do not overwrite each other. The frontend shows the slot set last, and ``"… (+n more)"`` while ``n`` others
         are live. A call's slot is cleared when the call ends, and ``progress(None)`` clears the caller's own. Outside
-        a tool call (a command, a widget, a thread the tool started) the slot is the agent's (``"main"`` for the user's
+        a tool call (a command, a panel, a thread the tool started) the slot is the agent's (``"main"`` for the user's
         turn and commands).
 
         Args:
@@ -1110,10 +1089,6 @@ class Context:
         """
         self._app.set_reasoning_effort(value)
 
-    def widget(self, name: str) -> object | None:
-        """The widget the frontend shows for extension widget ``name`` (see ``register_widget``); ``None`` if none."""
-        return self._app.frontend.widget(name)
-
     def notify(self, text: str, kind: str = "info") -> None:
         """Show a short notice to the user (a toast in the terminal UI); ``kind`` is one of :data:`NOTIFY_KINDS`.
 
@@ -1143,23 +1118,6 @@ class Context:
             raise ValueError("show: text must be a str")
         if text.strip():
             self._app.frontend.show(text, kind)
-
-    def focus_widget(self, name: str, *, hold: bool = False) -> bool:
-        """Give the keyboard focus to the widget of ``register_widget(name, ...)`` (to its first focusable part if it is
-        not focusable itself); returns whether it took it. API 2.4.
-
-        ``False`` if the widget is not shown (the user hid it, or no terminal UI), cannot take focus, or the UI
-        is showing a dialog. By default the UI moves the focus back to the prompt box when a turn or command ends.
-        With ``hold=True`` it does not, for a widget that wants to keep the keyboard (an embedded terminal, a file
-        browser): the hold ends by itself when the widget is removed (a reload, the user hiding it) or the focus leaves it
-        (the user clicked elsewhere), when it reaches the key ``escape`` (a widget that handles ``escape`` itself keeps
-        the focus), and on :meth:`focus_composer`. Safe from any thread.
-        """
-        return self._app.frontend.focus_widget(name, hold)
-
-    def focus_composer(self) -> None:
-        """Give the keyboard focus to the prompt box and end any hold of :meth:`focus_widget`. API 2.4. Safe from any thread."""
-        self._app.frontend.focus_composer()
 
     def git_refresh(self) -> None:
         """Ask the shared git poller behind :meth:`git` to look again now, after you changed files or branches. API 2.4.

@@ -644,7 +644,7 @@ class FailedTurnTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in self.app.messages], ["user", "assistant"])
 
 
-HELLO_EXT = '__api__ = "2"\ndef register(minimal):\n    minimal.register_tool(name="hello", run=lambda input, ctx: "{reply}")\n'
+HELLO_EXT = '__api__ = "3"\ndef register(minimal):\n    minimal.register_tool(name="hello", run=lambda input, ctx: "{reply}")\n'
 
 
 class ReloadTest(unittest.TestCase):
@@ -712,8 +712,8 @@ class InterfaceTest(unittest.TestCase):
                 self.assertIsNone(cli.parse_args([flag]))
             self.assertEqual(out.getvalue(), f"minimal {__version__}\n")
 
-    def test_importing_the_api_does_not_import_textual(self):
-        code = "import sys, minimal.api; print(any(m.split('.')[0] == 'textual' for m in sys.modules))"
+    def test_importing_the_api_does_not_import_the_interface(self):
+        code = "import sys, minimal.api; print(any(m.startswith('minimal.ui') for m in sys.modules))"
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), "False")
 
@@ -721,7 +721,7 @@ class InterfaceTest(unittest.TestCase):
         from minimal import glyphs
 
         with self.assertRaisesRegex(
-            AttributeError, r"theme\.DEFAULT was removed in minimal API 2\.0.*minimal\.ui\.tui\.theme\.DEFAULT"
+            AttributeError, r"theme\.DEFAULT was removed in minimal API 2\.0.*minimal\.register_theme"
         ):
             glyphs.DEFAULT
         with self.assertRaisesRegex(AttributeError, "no attribute 'nope'"):

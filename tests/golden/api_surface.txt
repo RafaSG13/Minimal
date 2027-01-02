@@ -1,5 +1,5 @@
 AGENT_STATUSES = ('running', 'done', 'interrupted', 'error', 'max_turns')
-API_VERSION = '2.7'
+API_VERSION = '3.0'
 AfterResponseEvent class(dict)
 AfterResponseEvent.ctx: Any
 AfterResponseEvent.reply: Reply
@@ -60,7 +60,6 @@ BeforeRequestEvent.options: dict
 BeforeRequestEvent.nested: bool
 BeforeRequestEvent.agent_id: str
 BeforeRequestEvent.parent_id: str | None
-CSS_VARIABLES = [('accent', 'accent'), ('background', 'background'), ('border', 'border-muted'), ('code', 'md-code'), ('diff_added', 'diff-added'), ('diff_removed', 'diff-removed'), ('dim', 'dim'), ('error', 'error'), ('error_bg', 'tool-error-bg'), ('focus', 'border-blue'), ('foreground', 'foreground'), ('git_clean', 'status-git-clean'), ('git_dirty', 'status-git-dirty'), ('model', 'status-model'), ('muted', 'muted'), ('panel', 'panel'), ('path', 'status-path'), ('pending_bg', 'tool-pending-bg'), ('secondary', 'secondary'), ('selection', 'input-selection-background'), ('status_bg', 'status-bg'), ('success', 'success'), ('success_bg', 'tool-success-bg'), ('surface', 'surface'), ('user_bg', 'user-message-bg'), ('warning', 'warning')]
 Context class(object)
 Context.agent_id property
 Context.agents def(self) -> 'list[AgentInfo]'
@@ -74,8 +73,6 @@ Context.context_tokens property
 Context.context_window property
 Context.cwd property
 Context.cycle_mode def(self) -> 'str | None'
-Context.focus_composer def(self) -> 'None'
-Context.focus_widget def(self, name: 'str', *, hold: 'bool' = False) -> 'bool'
 Context.fork def(self, at_index: 'int | None' = None) -> 'str'
 Context.git def(self) -> 'GitInfo | None'
 Context.git_refresh def(self) -> 'None'
@@ -118,7 +115,6 @@ Context.tools property
 Context.truncate def(self, at_index: 'int') -> 'int'
 Context.usage property
 Context.use_provider def(self, name: 'str', model: 'str | None' = None) -> 'None'
-Context.widget def(self, name: 'str') -> 'object | None'
 Context.settings attribute
 Context.transcript attribute
 Context.ui attribute
@@ -127,11 +123,6 @@ ContextSettings.get def(self, key: 'str', default: 'Any' = None) -> 'Any'
 ContextSettings.layers def(self, key: 'str') -> 'dict[str, Any]'
 ContextSettings.unset def(self, key: 'str | tuple[str, ...]', *, scope: 'str' = 'global', apply: 'bool' = True) -> 'None'
 ContextSettings.update def(self, changes: 'Mapping[str | tuple[str, ...], Any]', *, scope: 'str' = 'global', apply: 'bool' = True) -> 'None'
-CssSpec class(object)
-CssSpec.name: str
-CssSpec.css: str
-CssSpec.ext: str = ''
-CssSpec.id property
 EVENTS = ('tool_call', 'tool_result', 'turn_end', 'session_start', 'session_switch', 'turn_start', 'before_request', 'after_response', 'shutdown', 'provider_error', 'agent_start', 'agent_end', 'mode_change', 'theme_change', 'notify')
 Extension class(object)
 Extension.add_provider def(self, spec: 'ProviderSpec') -> 'None'
@@ -149,7 +140,6 @@ Extension.panel def(self, name: 'str | None' = None, *, area: 'str' = 'sidebar',
 Extension.path property
 Extension.project_trusted property
 Extension.register_command def(self, name: 'str', run: 'CommandRun', description: 'str' = '', terminal: 'bool' = False, complete: 'CommandComplete | None' = None) -> 'None'
-Extension.register_css def(self, name: 'str', css: 'str') -> 'None'
 Extension.register_keybinding def(self, key: 'str', run: 'Callable[[Any], Any]', description: 'str' = '', *, show: 'bool' = False, name: 'str' = '', terminal: 'bool' = False) -> 'None'
 Extension.register_logo def(self, art: 'list[str]', colors: 'dict[str, str]', align: 'str' = 'center') -> 'None'
 Extension.register_mode def(self, name: 'str', *, description: 'str', tools: 'Iterable[str] | None' = None, exclude_tools: 'Iterable[str]' = (), system_note: 'str' = '', read_only: 'bool' = False) -> 'None'
@@ -160,7 +150,6 @@ Extension.register_renderer def(self, kind: 'str', render: 'Callable[[Any, dict]
 Extension.register_status def(self, name: 'str', render: 'Callable[[Any], Any]', side: 'str' = 'right', *, order: 'int' = 0) -> 'None'
 Extension.register_theme def(self, name: 'str', *, dark: 'bool', background: 'str', foreground: 'str', accent: 'str', **colors: 'str') -> 'None'
 Extension.register_tool def(self, name: 'str', run: 'ToolRun', description: 'str' = '', input_schema: 'dict | None' = None, confirm: 'bool | Callable[[dict, Any], bool]' = False, subject_key: 'str | None' = None, read_only: 'bool | Callable[[dict, Any], bool]' = False) -> 'None'
-Extension.register_widget def(self, name: 'str', create: 'Callable[[Any], Any]', area: 'str' = 'sidebar', *, order: 'int' = 0, title: 'str | None' = None, collapsible: 'bool' = False) -> 'None'
 Extension.remove_prompt_section def(self, name: 'str') -> 'None'
 Extension.report_problem def(self, text: 'str') -> 'None'
 Extension.scope property
@@ -351,7 +340,6 @@ UI.choose_many def(self, title: 'str', options: 'list[tuple[str, str, bool]]', *
 UI.get_draft def(self) -> 'str'
 UI.overlay def(self, content: 'Any', title: 'str' = '', *, timeout: 'float | None' = None) -> 'None'
 UI.pick def(self, title: 'str', items: 'Sequence[tuple[str, ...]]', *, preview: 'Callable[[str], str] | None' = None, on_highlight: 'Callable[[str], Any] | None' = None, filter: 'bool' = True, timeout: 'float | None' = None) -> 'str | None'
-UI.screen def(self, factory: 'Callable[[Callable[[Any], None]], Any]', *, timeout: 'float | None' = None) -> 'Any'
 UI.set_draft def(self, text: 'str', *, append: 'bool' = False) -> 'None'
 UI.set_terminal_title def(self, text: 'str | None') -> 'bool'
 USER_DENIED = 'the user denied the execution'
@@ -389,7 +377,6 @@ glyphs.SUCCESS = '✔'
 glyphs.UPPER_HALF = '▀'
 glyphs.WARNING = '⚠'
 image_block def(data: 'str | bytes', media_type: 'str') -> 'dict'
-logo_content def(spec: 'LogoSpec') -> 'Content'
 normalize_key def(key: 'Any', what: 'str' = 'key') -> 'str'
 openai_compatible def(name: 'str', base_url: 'str', default_model: 'str', *, key_env: 'str | None' = None, description: 'str' = '', context_windows: 'Mapping[str, int] | None' = None) -> 'ProviderSpec'
 result_text def(content: 'Any') -> 'str'
@@ -429,10 +416,13 @@ ui.row def(*children: 'Any') -> 'Component'
 ui.table def(rows: 'Iterable[Sequence[Any]]', header: 'bool' = False) -> 'Component'
 ui.text def(value: 'Any') -> 'Component'
 REMOVED BUILTIN_COMMANDS 1.0
+REMOVED CSS_VARIABLES 3.0
+REMOVED CssSpec 3.0
 REMOVED ID_RE 1.0
 REMOVED Registry 1.0
 REMOVED SESSIONS_DIR 1.0
 REMOVED build_system_prompt 1.0
+REMOVED logo_content 3.0
 REMOVED new_id 1.0
 REMOVED open_session 1.0
 REMOVED raise_if_cancelled 1.0

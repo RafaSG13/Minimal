@@ -295,7 +295,7 @@ class Extension:
     @property
     def ctx(self) -> Context | None:
         """The app's :class:`~minimal.core.context.Context`, for code that runs outside any tool, command, event or
-        widget call: a timer or watcher thread started in ``register``, a subscription, a ``Panel`` callback. API 2.4.
+        panel redraw: a timer or watcher thread started in ``register``, a subscription, a ``Panel`` callback. API 2.4.
 
         ``None`` while ``register`` runs (the extensions are still loading: a thread that starts there should read
         ``minimal.ctx`` when it fires, not at start) and always under ``minimal ext check`` and in any registry that no app
@@ -430,22 +430,6 @@ class Extension:
         """
         self._registry.register_command(name, run, description, terminal, complete)
 
-    def register_widget(
-        self,
-        name: str,
-        create: Callable[[Any], Any],
-        area: str = "sidebar",
-        *,
-        order: int = 0,
-        title: str | None = None,
-        collapsible: bool = False,
-    ) -> None:
-        """Add a terminal UI widget built by ``create(ctx)``; see :meth:`Registry.register_widget`.
-
-        ``area`` may also be ``"left"`` or ``"footer"``, and ``order`` stacks an area's widgets. API 2.3.
-        ``title`` draws a heading above the widget and ``collapsible`` lets a click on it collapse the widget. API 2.3."""
-        self._registry.register_widget(name, create, area, order=order, title=title, collapsible=collapsible)
-
     def register_status(
         self, name: str, render: Callable[[Any], Any], side: str = "right", *, order: int = 0
     ) -> None:
@@ -468,7 +452,7 @@ class Extension:
     ) -> None:
         """Add a panel of styled text lines the terminal UI can draw; see :meth:`Registry.register_panel`. API 1.3.
 
-        ``area`` may also be ``"left"`` or ``"footer"``, and ``order`` stacks an area's panels and widgets. API 2.3.
+        ``area`` may also be ``"left"`` or ``"footer"``, and ``order`` stacks an area's panels. API 2.3.
         ``title`` draws a heading line above the panel and ``collapsible`` lets a click or Enter on it collapse the
         panel to it (the user's ``ui.widgets.<name>.title`` / ``collapsed`` and ``/ui title|collapse`` override). API 2.3."""
         self._registry.register_panel(
@@ -504,15 +488,6 @@ class Extension:
         if replaced is not None:
             who = f"{replaced.ext}'s " if replaced.ext and replaced.ext != self._id else "its own earlier "
             self._errors.append(f"{self._id}: key {replaced.key} was bound by {who}binding {replaced.label!r}; replaced")
-
-    def register_css(self, name: str, css: str) -> None:
-        """Add a Textual stylesheet for the terminal UI, replacing the one of the same ``name`` this extension added;
-        see :meth:`Registry.register_css`. The stable selectors to style are in ``docs/extensions.md``. API 2.3.
-
-        Raises:
-            ValueError: if ``name`` is empty or ``css`` is not a string.
-        """
-        self._registry.register_css(name, css, self._id)
 
     def register_renderer(self, kind: str, render: Callable[[Any, dict], Any]) -> None:
         """Draw a transcript block kind (``fence:<language>``, ``blockquote:alert``, ``tool:<name>``) with ``render(ctx, block)``; see :meth:`Registry.register_renderer`. API 1.3."""

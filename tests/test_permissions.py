@@ -294,7 +294,7 @@ class AllowAlwaysTest(unittest.TestCase):
     def test_an_untrusted_project_is_offered_this_session_only(self):
         extensions = self.cwd / ".minimal" / "extensions"
         extensions.mkdir(parents=True)
-        (extensions / "x.py").write_text('__api__ = "2"\ndef register(minimal):\n    pass\n')
+        (extensions / "x.py").write_text('__api__ = "3"\ndef register(minimal):\n    pass\n')
         allowed, out, _ = self.confirm("always", command="git status")
         self.frontend.permission.assert_called_once_with("Allow bash: git status?", "bash(git status*)", None)
         self.assertTrue(allowed)

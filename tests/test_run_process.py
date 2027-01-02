@@ -72,7 +72,7 @@ class AppTest(TempDirTest):
     def extension(self, name: str, body: str) -> None:
         path = self.home / "extensions" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('__api__ = "2.6"\n' + textwrap.dedent(body))
+        path.write_text('__api__ = "3"\n' + textwrap.dedent(body))
 
 
 class RunProcessTest(AppTest):

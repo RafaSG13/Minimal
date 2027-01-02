@@ -23,7 +23,7 @@ from minimal.tools.builtin import register_builtin_tools
 from minimal.tools.common import clip
 from minimal.ui.commands import register_builtin_commands
 
-HELLO_EXT = '__api__ = "2"\ndef register(minimal):\n    minimal.register_tool(name="hello", run=lambda input, ctx: "{reply}")\n'
+HELLO_EXT = '__api__ = "3"\ndef register(minimal):\n    minimal.register_tool(name="hello", run=lambda input, ctx: "{reply}")\n'
 
 
 class TempDirTest(unittest.TestCase):
@@ -167,7 +167,7 @@ class ProjectTrustTest(TempDirTest):
         self.frontend.ask.assert_not_called()
 
     PROBE = (
-        '__api__ = "2.2"\n'
+        '__api__ = "3"\n'
         "def register(minimal):\n"
         '    minimal.register_tool("probe", lambda input, ctx: f"{minimal.project_trusted} {ctx.project_trusted}")\n'
     )

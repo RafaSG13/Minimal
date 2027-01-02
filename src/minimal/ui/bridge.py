@@ -1004,6 +1004,12 @@ class Bridge:
         ticked = self._dialog("choose_many", title, timeout, options=rows)
         return None if ticked is None else [value for value, _, _ in options if value in ticked]
 
+    def browse(self, title: str, options: list[tuple[str, str, str, bool]], preview: Callable[[str], str]) -> list[str] | None:
+        """Tick any of ``(value, label, detail, checked)`` in a list with a filter, ``preview(value)`` of the highlighted one
+        beside it; the ticked values, or ``None`` if cancelled. ``/ext`` uses it."""
+        rows = [{"value": v, "label": label, "detail": detail, "checked": on} for v, label, detail, on in options]
+        return self._dialog("choose_many", title, None, options=rows, filter=True, follow=True, preview=preview)
+
     def ask_text(self, title: str, timeout: float | None = None) -> str | None:
         if (console := self._plain()) is not None:
             return console.ask_text(title, timeout)
@@ -1032,9 +1038,6 @@ class Bridge:
             console.overlay(content, title, timeout)
             return
         self._dialog("overlay", title, timeout, lines=view.wire_lines(styled_lines(content) or []))
-
-    def screen(self, factory: Callable[[Callable[[Any], None]], Any], timeout: float | None = None) -> Any:
-        raise RuntimeError("ctx.ui.screen was removed with Textual in minimal 2: use ctx.ui.pick or ctx.ui.overlay")
 
     # --- Frontend: the rest --------------------------------------------------------------
 
@@ -1135,15 +1138,6 @@ class Bridge:
         """Put ``text`` on the clipboard through the terminal (OSC 52); ``/copy`` calls it."""
         self.channel.send({"type": "copy", "text": text})
         return True
-
-    def widget(self, name: str) -> object | None:
-        return None
-
-    def focus_widget(self, name: str, hold: bool) -> bool:
-        return False
-
-    def focus_composer(self) -> None:
-        """The prompt always has the focus."""
 
     def transcript_scroll_to(self, message_index: int) -> bool:
         with self._transcript:

@@ -14,8 +14,6 @@ This module is versioned by :data:`API_VERSION`, which every extension declares 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from minimal import API_VERSION, __version__
 from minimal.config import REASONING_EFFORTS
 from minimal.core.agent import USER_DENIED
@@ -43,7 +41,6 @@ from minimal.extensions.facade import (
     TurnStartEvent,
 )
 from minimal.extensions.registry import (
-    CSS_VARIABLES,
     EVENTS,
     KEY_ACTIONS,
     PROMPT_SECTIONS,
@@ -54,7 +51,6 @@ from minimal.extensions.registry import (
     STYLES,
     THEME_COLORS,
     WIDGET_AREAS,
-    CssSpec,
     KeyInfo,
     KeybindingSpec,
     LogoSpec,
@@ -79,21 +75,18 @@ from minimal.tools.search import glob_regex
 from minimal import glyphs
 from minimal import glyphs as theme
 
-if TYPE_CHECKING:
-    from textual.content import Content
-
 __all__ = [
-    "AGENT_STATUSES", "API_VERSION", "CSS_VARIABLES", "EVENTS", "IMAGE_TYPES", "KEY_ACTIONS", "MAIN_AGENT",
+    "AGENT_STATUSES", "API_VERSION", "EVENTS", "IMAGE_TYPES", "KEY_ACTIONS", "MAIN_AGENT",
     "PROMPT_SECTIONS", "REASONING_EFFORTS", "RESERVED_KEYS", "SETTING_MERGES", "SETTING_SCHEMA_KEYS", "STATUS_SIDES", "STYLES",
     "THEME_COLORS", "UI", "USER_DENIED", "WIDGET_AREAS",
     "AfterResponseEvent", "AgentEndEvent", "AgentInfo", "AgentResult", "AgentStartEvent", "AnthropicProvider",
-    "BeforeRequestEvent", "Context", "ContextSettings", "CssSpec", "Extension", "GitInfo", "KeyInfo", "KeybindingSpec", "LogoSpec",
+    "BeforeRequestEvent", "Context", "ContextSettings", "Extension", "GitInfo", "KeyInfo", "KeybindingSpec", "LogoSpec",
     "ModeChangeEvent", "ModeSpec", "NotifyEvent", "PanelSpec", "ProcessResult", "PromptText", "Provider",
     "ProviderErrorEvent", "ProviderSpec", "RendererSpec", "Reply", "SessionInfo", "SessionStartEvent", "SessionSwitchEvent",
     "SettingsSpec", "ShutdownEvent", "ThemeChangeEvent", "ThemeInfo", "Tool",
     "ToolCallEvent", "ToolResultEvent", "Transcript", "TurnEndEvent", "TurnInterrupted", "TurnStartEvent", "Usage", "UsageTotals",
     "__version__",
-    "glob_regex", "glyphs", "image_block", "logo_content", "normalize_key", "openai_compatible", "result_text", "stream_hook", "styled_line", "styled_lines", "theme", "ui",
+    "glob_regex", "glyphs", "image_block", "normalize_key", "openai_compatible", "result_text", "stream_hook", "styled_line", "styled_lines", "theme", "ui",
 ]  # fmt: skip
 
 _SESSIONS = "ctx.sessions(), ctx.read_session() and ctx.new_session()"
@@ -107,23 +100,19 @@ REMOVED: dict[str, tuple[str, str]] = {
     "build_system_prompt": ("1.0", "ctx.system_prompt()"),
     "raise_if_cancelled": ("1.0", "ctx.check_cancelled()"),
     "reload_summary": ("1.0", "ctx.reload()"),
+    "CSS_VARIABLES": ("3.0", "the colour names of THEME_COLORS"),
+    "CssSpec": ("3.0", "minimal.register_theme()"),
+    "logo_content": ("3.0", "minimal.register_logo()"),
     "run_agent": ("1.0", "ctx.run_agent()"),
     "tool_specs": ("1.0", "ctx.tools"),
     **{
-        f"theme.{name}": ("2.0", f"minimal.ui.tui.theme.{name} (internal to the terminal UI, not part of the extension API)")
+        f"theme.{name}": ("2.0", "minimal.register_theme() and ctx.ui.themes()")
         for name in ("DEFAULT", "MINIMAL", "build", "available")
     },
 }
 """Names this module no longer has: ``name -> (API version that removed it, what to use instead)``.
 
 ``theme.<name>`` is an attribute of :data:`theme` (:mod:`minimal.glyphs`)."""
-
-
-def logo_content(spec: LogoSpec) -> Content:
-    """The pixel-art logo ``spec`` as Textual content (two art rows per row of half blocks)."""
-    from minimal.ui.tui.widgets import logo_content as render
-
-    return render(spec)
 
 
 def __getattr__(name: str) -> object:

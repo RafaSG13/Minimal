@@ -11,7 +11,7 @@ There is no index; each extension carries its own metadata
 
 * description: first line of the module docstring (required);
 * ``__version__ = "x"``: its version (required);
-* ``__api__ = "2"``: the minimal API it is written for (required);
+* ``__api__ = "3"``: the minimal API it is written for (required);
 * ``__dependencies__ = ["termaid>=0.3"]``: third-party packages it needs (optional). ``/ext``
   and ``ext_install`` offer to install the missing ones into minimal's Python after installing
   the extension (:func:`ensure_dependencies`); ``minimal ext check --install-deps`` installs them.

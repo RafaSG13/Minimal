@@ -1,6 +1,6 @@
 """Host: what the terminal UI drives minimal with.
 
-The terminal UI (:mod:`minimal.ui.tui`) gets a :class:`Host` in ``run_tui(host)``. It shows
+The terminal UI (:mod:`minimal.ui.bridge`) gets a :class:`Host` in ``run_interface(host)``. It shows
 minimal through its :class:`~minimal.core.app.Frontend`, installed with :meth:`Host.attach`,
 and acts on minimal only through the host: send a message, run a command, interrupt, read
 the status and what extensions added to the interface. Nothing here imports a UI toolkit.
@@ -25,7 +25,6 @@ from minimal.core.layout import Bound, Layout, resolve, resolve_keys
 from minimal.core.mentions import Expansion
 from minimal.extensions.registry import (
     Command,
-    CssSpec,
     CommandComplete,
     CommandRun,
     KeybindingSpec,
@@ -34,7 +33,6 @@ from minimal.extensions.registry import (
     RendererSpec,
     StatusSpec,
     ThemeSpec,
-    WidgetSpec,
 )
 
 if TYPE_CHECKING:
@@ -103,7 +101,7 @@ class Host:
 
     @property
     def ctx(self) -> Context:
-        """The :class:`~minimal.core.context.Context` extensions get: pass it to their widgets and status segments."""
+        """The :class:`~minimal.core.context.Context` extensions get: pass it to their panels and status segments."""
         return self._app.context
 
     @property
@@ -177,11 +175,6 @@ class Host:
     # --- what extensions add to the interface ---------------------------------
 
     @property
-    def widgets(self) -> Mapping[str, WidgetSpec]:
-        """Extension widgets by name (``register_widget``); their ``create(ctx)`` builds a Textual widget."""
-        return types.MappingProxyType(self._app.registry.widgets)
-
-    @property
     def status_segments(self) -> Mapping[str, StatusSpec]:
         """Extension status-line segments by name (``register_status``)."""
         return types.MappingProxyType(self._app.registry.status)
@@ -217,13 +210,8 @@ class Host:
         """
         return types.MappingProxyType(self._app.registry.keybindings)
 
-    @property
-    def css(self) -> Mapping[str, CssSpec]:
-        """Stylesheets extensions added for the terminal UI (``register_css``), by ``<extension id>:<name>``. API 2.3."""
-        return types.MappingProxyType(self._app.registry.css)
-
     def layout(self) -> Layout:
-        """Where every widget, panel and status segment goes: what extensions registered with the user's
+        """Where every panel and status segment goes: what extensions registered with the user's
         ``ui.widgets``, ``ui.status`` and ``ui.sidebar`` applied, in stacking order (:func:`minimal.core.layout.resolve`). API 2.3."""
         return resolve(self._app.registry, self._app.settings)
 

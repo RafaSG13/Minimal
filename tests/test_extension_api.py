@@ -67,7 +67,7 @@ class ExtensionApiTest(unittest.TestCase):
             register_commands=register_builtin_commands,
         )
 
-    def extension(self, name, body, folder=None, api='"2"'):
+    def extension(self, name, body, folder=None, api='"3"'):
         """Write ``body`` as ``folder/name`` after an ``__api__ = <api>`` line (``api=None``: no such line)."""
         path = (folder or self.global_dir) / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -289,16 +289,16 @@ class ExtensionApiTest(unittest.TestCase):
     def test_extension_without_api_is_not_loaded(self):
         error = self.load_errors(None)
         self.assertIn("declares no __api__", error)
-        self.assertIn('add __api__ = "2"', error)
+        self.assertIn('add __api__ = "3"', error)
 
     def test_extension_needing_a_newer_minor_api_is_not_loaded(self):
-        self.assertIn(f"needs minimal API 2.9, this minimal has API {API_VERSION}", self.load_errors('"2.9"'))
+        self.assertIn(f"needs minimal API 3.9, this minimal has API {API_VERSION}", self.load_errors('"3.9"'))
 
     def test_extension_with_a_malformed_api_is_not_loaded(self):
         self.assertIn("invalid __api__ 'x'", self.load_errors('"x"'))
 
     def test_extension_with_an_api_loads(self):
-        for api in ('"2"', '"2.0"'):
+        for api in ('"3"', '"3.0"'):
             with self.subTest(api=api):
                 self.extension("ok.py", 'def register(minimal):\n    minimal.register_tool("ok", print)\n', api=api)
                 self.assertEqual(self.app.reload_extensions(), ([self.global_dir / "ok.py"], []))
@@ -393,9 +393,6 @@ class ExtensionApiTest(unittest.TestCase):
         self.assertEqual(self.app.context.models(), ["m1", "m2"])
         self.app.context.set_model("m1")
         self.assertEqual(self.app.model, "m1")
-
-    def test_ctx_widget_is_none_without_a_widget_frontend(self):
-        self.assertIsNone(self.app.context.widget("anything"))
 
     def test_disabled_extension_loads_only_from_ext(self):
         path = self.extension("quiet.py", 'def register(minimal):\n    minimal.register_tool("quiet", print)\n')
@@ -795,7 +792,7 @@ class CommandWrapperTest(ExtensionApiTest):
         self.extension(
             "wrap.py",
             f"""
-            __api__ = "2.5"
+            __api__ = "3"
             def register(minimal):
                 {body}
             """,

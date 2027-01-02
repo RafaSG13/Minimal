@@ -1,5 +1,5 @@
 """The registry: the one place where tools, slash commands, model providers,
-system-prompt additions, event handlers, UI widgets, status-line segments, UI
+system-prompt additions, event handlers, UI panels, status-line segments, UI
 colour themes and the header logo are collected.
 
 Built-in tools, built-in providers and extensions register through it (extensions
@@ -132,7 +132,7 @@ EVENTS = (
 """Events an extension can subscribe to with ``on``."""
 
 WIDGET_AREAS = config.UI_AREAS
-"""Where an extension widget or panel can be placed in the terminal UI: above the transcript (``top``), below it
+"""Where an extension panel can be placed in the terminal UI: above the transcript (``top``), below it
 (``bottom``), in the ``sidebar`` (on the right unless ``ui.sidebar`` says otherwise), in a sidebar on the ``left``,
 or under the status line (``footer``)."""
 
@@ -343,28 +343,6 @@ class Command:
 
 
 @dataclass
-class WidgetSpec:
-    """A visual component an extension adds to the terminal UI.
-
-    Attributes:
-        name: Unique name; registering the same name again replaces it.
-        create: Called as ``create(ctx)`` with the :class:`~minimal.core.context.Context`;
-            returns a ``textual.widget.Widget``.
-        area: One of :data:`WIDGET_AREAS`.
-        order: The widgets and panels of an area go by ``order``, lower first (API 2.3).
-        title: A heading line drawn above the widget (API 2.3); ``None`` for none. ``ui.widgets.<name>.title`` overrides it.
-        collapsible: A click or Enter on the heading collapses the widget to it (API 2.3); needs a title.
-    """
-
-    name: str
-    create: Callable[[Any], Any]
-    area: str = "sidebar"
-    order: int = 0
-    title: str | None = None
-    collapsible: bool = False
-
-
-@dataclass
 class PanelSpec:
     """A panel of styled text lines an extension adds (see :meth:`Registry.register_panel`).
 
@@ -374,7 +352,7 @@ class PanelSpec:
         area: One of :data:`WIDGET_AREAS`.
         live: Called as ``live(ctx, event)`` on turn and tool events, or ``None``.
         interval: Seconds between redraws; ``0`` for none.
-        order: The widgets and panels of an area go by ``order``, lower first (API 2.3).
+        order: The panels of an area go by ``order``, lower first (API 2.3).
         title: A heading line drawn above the panel's lines (API 2.3); ``None`` for none. ``ui.widgets.<name>.title``
             overrides it, ``""`` hides it.
         collapsible: A click or Enter on the heading collapses the panel to it (API 2.3); needs a title.
@@ -415,7 +393,7 @@ class StatusSpec:
         name: Unique name; registering the same name again replaces it.
         render: Called as ``render(ctx)`` with the :class:`~minimal.core.context.Context`; returns
             ``None`` (no segment this time), a ``str``, a ``(text, style)`` tuple or a list of those
-            pieces (the terminal UI also accepts a ``textual.content.Content``).
+            pieces.
         side: ``"left"`` (after the git branch) or ``"right"`` (before the model).
         order: Segments of a side go by ``order``, lower first (API 2.3).
     """
@@ -456,7 +434,7 @@ _KEY = re.compile(
 def normalize_key(key: Any, what: str = "key") -> str:
     """``key`` stripped and lowercased, if it is a key a binding can take: modifiers (``ctrl``, ``alt``, ``shift``,
     ``meta``, ``super``) joined with ``+`` to a letter, a digit, ``f1``-``f24`` or a named key (``enter``,
-    ``space``, ``up``, ``pageup``, …), spelled as Textual does.
+    ``space``, ``up``, ``pageup``, …), spelled like ``ctrl+o``.
 
     Without ``ctrl``, ``alt``, ``meta`` or ``super`` only a function key or ``insert`` is accepted: any other
     key, as a global one, would steal typing or editing.
@@ -484,10 +462,10 @@ class KeybindingSpec:
     """A global key an extension binds to a function (see :meth:`Registry.register_keybinding`). API 2.3.
 
     Attributes:
-        key: The key, in Textual's spelling (``ctrl+o``).
+        key: The key, spelled like ``ctrl+o``.
         run: Called as ``run(ctx)`` on a worker thread, like a slash command.
         description: What it does, one line; shown by ``/ui``.
-        show: List the key in Textual's ``Footer`` widget (an extension widget may use one).
+        show: Kept for a list of the keys worth showing.
         name: What ``ui.keys`` calls it (default: the description).
         ext: The id of the extension that registered it.
         terminal: Needs the real terminal: the terminal UI suspends itself and runs ``run`` on its own thread, as for
@@ -518,7 +496,7 @@ class KeyInfo:
     """One key of the terminal UI, as ``ctx.keybindings()`` lists it. API 2.3.
 
     Attributes:
-        key: The key in Textual's spelling (``ctrl+o``), as the user's ``ui.keys`` left it.
+        key: The key, spelled like ``ctrl+o``, as the user's ``ui.keys`` left it.
         action: What it runs: a built-in action (``interrupt``, ``toggle_sidebar``, ``cycle_mode``) or an extension's
             ``<extension id>:<name>``, which is also what ``ui.keys`` calls it.
         description: One line saying what it does.
@@ -529,26 +507,6 @@ class KeyInfo:
     action: str
     description: str
     source: str
-
-
-@dataclass(frozen=True)
-class CssSpec:
-    """A Textual stylesheet an extension adds (see :meth:`Registry.register_css`). API 2.3.
-
-    Attributes:
-        name: What replaces it: registering the same ``name`` of the same extension again replaces it.
-        css: The stylesheet text.
-        ext: The id of the extension that registered it.
-    """
-
-    name: str
-    css: str
-    ext: str = ""
-
-    @property
-    def id(self) -> str:
-        """``<extension id>:<name>``: how errors name it."""
-        return f"{self.ext}:{self.name}" if self.ext else self.name
 
 
 SETTING_SCHEMA_KEYS = ("description", "enum", "min", "max", "merge")
@@ -792,7 +750,7 @@ def _names(what: str, values: Iterable[str]) -> tuple[str, ...]:
 
 
 class Registry:
-    """Collects tools, commands, providers, prompt additions, event handlers, widgets, status segments, themes, the logo, panels and renderers.
+    """Collects tools, commands, providers, prompt additions, event handlers, status segments, themes, the logo, panels and renderers.
 
     Attributes:
         tools: Tools offered to the model, by name, in registration order.
@@ -802,7 +760,6 @@ class Registry:
         providers: Model integrations, by name (see :mod:`minimal.providers`).
         prompt_edits: What extensions did to the system prompt's sections, in order (see :meth:`prompt_section_names`).
         modes: Modes by name, in registration order (the order ``cycle_mode`` goes through).
-        widgets: Visual components for the terminal UI, by name.
         status: Status-line segments for the terminal UI, by name.
         themes: Colour themes for the terminal UI, by name.
         logo: Pixel art for the welcome header, or ``None`` for the built-in wordmark.
@@ -825,7 +782,6 @@ class Registry:
         self.providers: dict[str, ProviderSpec] = {}
         self.prompt_edits: list[PromptEdit] = []
         self.modes: dict[str, ModeSpec] = {}
-        self.widgets: dict[str, WidgetSpec] = {}
         self.status: dict[str, StatusSpec] = {}
         self.themes: dict[str, ThemeSpec] = {}
         self.logo: LogoSpec | None = None
@@ -833,7 +789,6 @@ class Registry:
         self.renderers: dict[str, RendererSpec] = {}
         self._handlers: dict[str, list[EventHandler]] = {}
         self.keybindings: dict[str, KeybindingSpec] = {}
-        self.css: dict[str, CssSpec] = {}
         self.declared_settings: dict[str, SettingsSpec] = {}
         self.problems: list[str] = []
         self.context: Context | None = None
@@ -855,14 +810,12 @@ class Registry:
         self.providers.clear()
         self.prompt_edits.clear()
         self.modes.clear()
-        self.widgets.clear()
         self.status.clear()
         self.themes.clear()
         self.logo = None
         self.panels.clear()
         self.renderers.clear()
         self.keybindings.clear()
-        self.css.clear()
         self.declared_settings.clear()
         self.problems.clear()
         self._placed.clear()
@@ -936,53 +889,6 @@ class Registry:
             raise ValueError("register_builtin_command: run is required")
         self.builtin_commands[name] = Command(run, description, terminal, builtin=True, complete=complete)
 
-    def register_widget(
-        self,
-        name: str,
-        create: Callable[[Any], Any],
-        area: str = "sidebar",
-        *,
-        order: int = 0,
-        title: str | None = None,
-        collapsible: bool = False,
-    ) -> None:
-        """Add a visual component to the terminal UI, replacing any widget with the same name.
-
-        ``create(ctx)`` receives the :class:`~minimal.core.context.Context` and returns a
-        ``textual.widget.Widget``, placed in ``area`` (:data:`WIDGET_AREAS`: ``"top"``, ``"bottom"``,
-        ``"sidebar"``, ``"left"`` (a sidebar on the left) or ``"footer"`` (below the status line)).
-        Widgets and panels of one area are stacked by ``order`` (lower first), then in registration order;
-        the user may move, reorder or hide any of them (``ui.widgets`` in the settings, ``/ui``). Style it
-        with its own ``DEFAULT_CSS``. The ``top``, ``bottom`` and ``footer`` areas size to their content, so
-        give the widget a height and do not ``dock`` it (a docked widget leaves the area zero rows tall). If
-        the widget has a method ``refresh_state(ctx)``, the TUI calls it after
-        mount, after every turn, after every slash command and after every reload.
-        If it has a method ``refresh_live(ctx, event)``, the TUI calls it on the UI
-        thread when a turn or command starts (``{"kind": "start", "turn": bool}``),
-        after each tool call is shown (``{"kind": "tool_call", "call": dict}``) and
-        after each tool result is shown (``{"kind": "tool_result", "call": dict,
-        "result": dict}``, where ``result`` is the ``tool_result`` block).
-
-        The widget is a Textual widget; a :meth:`register_panel` needs no Textual code.
-
-        ``title`` (API 2.3) draws a heading line above the widget (muted and bold; ``ui.widgets.<name>.title`` overrides
-        it, an empty one hides it); with ``collapsible`` a click or Enter on the heading collapses the widget to it
-        (``ui.widgets.<name>.collapsed`` does too, and ``/ui collapse|expand``). The widget is wrapped in a container
-        then, so ``ctx.widget(name)`` still returns the widget itself.
-
-        Raises:
-            ValueError: if ``name`` is empty, ``create`` is not callable, ``area`` is unknown, ``order``
-                is not an integer, ``title`` is neither a string nor ``None`` or ``collapsible`` is not a bool.
-        """
-        if not name or not callable(create):
-            raise ValueError("register_widget: name and create are required")
-        if area not in WIDGET_AREAS:
-            raise ValueError(f"register_widget: area must be one of {', '.join(WIDGET_AREAS)}")
-        self._check_order("register_widget", order)
-        self._check_heading("register_widget", title, collapsible)
-        self.widgets[name] = WidgetSpec(name, create, area, order, title, collapsible)
-        self._placed.setdefault(("widget", name), len(self._placed))
-
     @staticmethod
     def _check_heading(what: str, title: Any, collapsible: Any) -> None:
         if title is not None and not isinstance(title, str):
@@ -996,7 +902,7 @@ class Registry:
             raise ValueError(f"{what}: order must be an integer")
 
     def placement_index(self, kind: str, name: str) -> int:
-        """Where the ``"widget"``, ``"panel"`` or ``"status"`` called ``name`` was first registered (it breaks ties of ``order``)."""
+        """Where the ``"panel"`` or ``"status"`` called ``name`` was first registered (it breaks ties of ``order``)."""
         return self._placed.get((kind, name), len(self._placed))
 
     def register_status(
@@ -1007,7 +913,7 @@ class Registry:
         ``render(ctx)`` receives the :class:`~minimal.core.context.Context` and returns ``None`` to
         show nothing this time, a ``str``, a ``(text, style)`` tuple or a list of ``str`` and
         ``(text, style)`` pieces; ``style`` is space-separated names from :data:`STYLES`
-        (``"bold muted"``). The terminal UI also accepts a ``textual.content.Content``. It is
+        (``"bold muted"``). It is
         called whenever the status line is redrawn, so keep it cheap. ``side`` is
         ``"left"`` (after the git branch) or ``"right"`` (before the model). Segments of a side go by
         ``order`` (lower first; minimal's own segments are at -40 to 0 on the left and 100 to 110 on the right),
@@ -1053,8 +959,7 @@ class Registry:
         ``interval`` > 0 also redraws it every ``interval`` seconds. A panel that raises is
         hidden and reported once.
 
-        ``area`` is one of :data:`WIDGET_AREAS`; ``order`` stacks the panels and widgets of an area (see
-        :meth:`register_widget`).
+        ``area`` is one of :data:`WIDGET_AREAS`; ``order`` stacks the panels of an area, lower first.
 
         ``title`` (API 2.3) draws a heading line above the panel's lines, muted and bold, in every theme;
         ``ui.widgets.<name>.title`` overrides it and an empty one hides it. With ``collapsible``, a click or Enter on the
@@ -1079,23 +984,6 @@ class Registry:
         self.panels[name] = PanelSpec(name, render, area, live, float(interval), order, title, collapsible)
         self._placed.setdefault(("panel", name), len(self._placed))
 
-    def register_css(self, name: str, css: str, ext: str = "") -> None:
-        """Add a Textual stylesheet to the terminal UI, replacing the one of the same ``name`` (and ``ext``). API 2.3.
-
-        It is applied after the UI's own styles and before the user's ``ui.css``, on every load and reload, and is gone
-        once the extension is no longer loaded. A stylesheet that does not parse is reported once as a UI error and
-        ignored. The selectors the UI keeps stable are listed in ``docs/extensions.md`` (*Styling the terminal UI*).
-
-        Raises:
-            ValueError: if ``name`` is empty or ``css`` is not a string.
-        """
-        if not isinstance(name, str) or not name:
-            raise ValueError("register_css: name is required")
-        if not isinstance(css, str):
-            raise ValueError("register_css: css must be a string")
-        spec = CssSpec(name, css, ext)
-        self.css[spec.id] = spec
-
     def register_keybinding(
         self,
         key: str,
@@ -1109,7 +997,7 @@ class Registry:
     ) -> KeybindingSpec | None:
         """Bind the global key ``key`` to ``run(ctx)``, replacing (and returning) any binding of that key.
 
-        ``key`` is spelled as Textual does (:func:`normalize_key`): ``ctrl+o``, ``alt+x``, ``f5``,
+        ``key`` is spelled like ``ctrl+o`` (:func:`normalize_key`): ``ctrl+o``, ``alt+x``, ``f5``,
         ``ctrl+shift+left``. Keys the terminal UI needs itself are refused (:data:`RESERVED_KEYS`), and so
         is a bare letter, which would steal typing: use ``ctrl+``, ``alt+`` or a function key. ``name`` (else
         ``description``) is what ``ui.keys`` calls the binding to give it another key. ``ext`` is the id of the
@@ -1211,7 +1099,7 @@ class Registry:
         ``" "`` and ``"."`` are transparent. Two pixel rows make one terminal
         row (drawn with half blocks), so pixels are roughly square. ``colors``
         maps every other character to ``#rrggbb`` or a theme variable
-        (``$accent``, ``$foreground``, ``$muted``, … see ``minimal.ui.tui.theme``),
+        (``$accent``, ``$foreground``, ``$muted``, … see :data:`THEME_COLORS`),
         so the art can follow ``/theme``. Lines wider than the terminal are clipped.
         ``align`` places the logo and the header text under it: ``"left"``,
         ``"center"`` (default) or ``"right"``.

@@ -8,7 +8,7 @@ As first-party code it reaches the marketplace internals directly instead of `mi
 """
 
 __version__ = "1.1"
-__api__ = "2"
+__api__ = "3"
 
 from minimal.extensions import loader, marketplace
 

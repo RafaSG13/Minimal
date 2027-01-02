@@ -1,6 +1,6 @@
 """Colour themes without a UI toolkit: the built-in theme and the colours a theme leaves out.
 
-The terminal UI builds its Textual themes from these (:mod:`minimal.ui.tui.theme`); extensions read the result
+The interface gets its colours from these; extensions read the result
 through ``ctx.theme`` (:class:`~minimal.extensions.registry.ThemeInfo`) and write ``$name`` in styled text.
 """
 

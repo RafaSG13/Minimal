@@ -37,14 +37,15 @@ from minimal.providers import login_provider
 from minimal.ui import ext_settings, setup
 from minimal.ui.ext_browse import (
     CATEGORY_LABELS,
-    ExtBrowseResult,
-    ExtBrowseState,
     category_label,
+    entry_detail,
     entry_key,
     entry_label,
     ext_relations,
+    gone_detail,
     gone_key,
     marketplace_label,
+    status_text,
 )
 from minimal.ui.export import assistant_texts, native_copy, session_markdown
 
@@ -333,7 +334,7 @@ _SCALARS = (
 )  # fmt: skip
 """Settings where the highest layer wins; the others are concatenated, merged or global-only lists."""
 
-_UI_SCALARS = ("ui.sidebar", "ui.sidebar_width", "ui.density", "ui.prompt_glyph", "ui.placeholder", "ui.css")
+_UI_SCALARS = ("ui.sidebar", "ui.sidebar_width", "ui.density", "ui.prompt_glyph", "ui.placeholder")
 """The ``ui.*`` settings where the highest layer wins (the others are objects merged by name, shown per layer)."""
 
 
@@ -386,7 +387,7 @@ def _placed_origin(placed: Placed) -> str:
 
 
 def _placed_heading(placed: Placed) -> str:
-    """What ``/ui`` adds to a widget's or panel's line about its heading: ``title 'GIT'``, ``collapsible``, ``collapsed``, ``height 12``."""
+    """What ``/ui`` adds to a panel's line about its heading: ``title 'GIT'``, ``collapsible``, ``collapsed``, ``height 12``."""
     parts = []
     if placed.title:
         parts.append(f"title {placed.title!r}")
@@ -402,7 +403,7 @@ def _placed_heading(placed: Placed) -> str:
 
 
 def _ui_report(app: App) -> str:
-    """The effective layout and keys: where each widget, panel and status segment is, in order, and what is bound to which key."""
+    """The effective layout and keys: where each panel and status segment is, in order, and what is bound to which key."""
     settings = app.settings
     layout = resolve(app.registry, settings)
     bound, problems = resolve_keys(app.registry, settings)
@@ -411,7 +412,7 @@ def _ui_report(app: App) -> str:
         f"sidebar {settings.ui_sidebar} (width {width if width is not None else 'default'}), "
         f"density {settings.ui_density}",
         "",
-        "Areas (widgets and panels, in order):",
+        "Areas (panels, in order):",
     ]
     for area in WIDGET_AREAS:
         items = layout.in_area(area)
@@ -440,18 +441,18 @@ def _ui_report(app: App) -> str:
 
 
 def _ui_targets(app: App, name: str) -> tuple[bool, bool]:
-    """Whether ``name`` is a widget or panel, and whether it is a status segment. Raises if it is neither."""
+    """Whether ``name`` is a panel, and whether it is a status segment. Raises if it is neither."""
     layout = resolve(app.registry, app.settings)
-    widget = any(p.name == name for p in layout.placements if p.kind != "status")
+    panel = any(p.name == name for p in layout.placements if p.kind != "status")
     status = any(p.name == name for p in layout.placements if p.kind == "status")
-    if not (widget or status):
-        widgets = sorted({p.name for p in layout.placements if p.kind != "status"})
+    if not (panel or status):
+        panels = sorted({p.name for p in layout.placements if p.kind != "status"})
         segments = sorted({p.name for p in layout.placements if p.kind == "status"})
         raise ValueError(
-            f"no widget, panel or status segment called {name!r}; widgets and panels: {', '.join(widgets) or 'none'}; "
+            f"no panel or status segment called {name!r}; panels: {', '.join(panels) or 'none'}; "
             f"status segments: {', '.join(segments)}"
         )
-    return widget, status
+    return panel, status
 
 
 def _ui_entry(entries: dict, name: str, **fields: object) -> None:
@@ -468,7 +469,7 @@ def _ui_change(app: App, words: list[str]) -> tuple[str, dict]:
     """The ``/ui`` subcommand ``words`` as changes to the global ``ui.*`` settings; returns what to tell the user and the changes."""
     verb, args = words[0], words[1:]
     glob = config.load_global()
-    widgets, status = dict(glob.get("ui.widgets", {})), dict(glob.get("ui.status", {}))
+    panels, status = dict(glob.get("ui.widgets", {})), dict(glob.get("ui.status", {}))
     changes: dict = {}
     if verb in ("sidebar", "density") and len(args) == 1:
         choices = config.UI_SIDEBARS if verb == "sidebar" else config.UI_DENSITIES
@@ -477,10 +478,10 @@ def _ui_change(app: App, words: list[str]) -> tuple[str, dict]:
         changes[f"ui.{verb}"] = args[0]
         done = f"{verb}: {args[0]}"
     elif verb in ("hide", "show") and len(args) == 1:
-        is_widget, is_status = _ui_targets(app, args[0])
+        is_panel, is_status = _ui_targets(app, args[0])
         value = False if verb == "hide" else None
-        if is_widget:
-            _ui_entry(widgets, args[0], enabled=value)
+        if is_panel:
+            _ui_entry(panels, args[0], enabled=value)
         if is_status:
             _ui_entry(status, args[0], enabled=value)
         done = f"{verb} {args[0]}"
@@ -492,39 +493,39 @@ def _ui_change(app: App, words: list[str]) -> tuple[str, dict]:
                 order = int(args[2])
             except ValueError:
                 raise ValueError(f"/ui move: the order must be an integer, not {args[2]!r}") from None
-        is_widget, is_status = _ui_targets(app, name)
-        fits_widget, fits_status = is_widget and place in WIDGET_AREAS, is_status and place in STATUS_SIDES
-        if not (fits_widget or fits_status):
-            valid = WIDGET_AREAS if is_widget else STATUS_SIDES
+        is_panel, is_status = _ui_targets(app, name)
+        fits_panel, fits_status = is_panel and place in WIDGET_AREAS, is_status and place in STATUS_SIDES
+        if not (fits_panel or fits_status):
+            valid = WIDGET_AREAS if is_panel else STATUS_SIDES
             raise ValueError(f"/ui move: {name} goes in one of {', '.join(valid)}, not {place!r}")
-        if fits_widget:
-            _ui_entry(widgets, name, area=place, order=order)
+        if fits_panel:
+            _ui_entry(panels, name, area=place, order=order)
         if fits_status:
             _ui_entry(status, name, side=place, order=order)
         done = f"move {name} to {place}" + (f", order {order}" if order is not None else "")
     elif verb == "title" and len(args) >= 1:
-        _ui_widget(app, verb, args[0])
+        _ui_panel(app, verb, args[0])
         text = " ".join(args[1:]) if len(args) > 1 else None
-        _ui_entry(widgets, args[0], title=text)
+        _ui_entry(panels, args[0], title=text)
         done = f"title of {args[0]}: " + ("the extension's" if text is None else repr(text) if text else "hidden")
     elif verb in ("collapse", "expand") and len(args) == 1:
-        _ui_widget(app, verb, args[0])
-        _ui_entry(widgets, args[0], collapsed=verb == "collapse")
+        _ui_panel(app, verb, args[0])
+        _ui_entry(panels, args[0], collapsed=verb == "collapse")
         done = f"{verb} {args[0]}"
     elif verb == "reset" and len(args) <= 1:
         if args:
             _ui_targets(app, args[0])
-            widgets.pop(args[0], None)
+            panels.pop(args[0], None)
             status.pop(args[0], None)
             done = f"reset {args[0]}"
         else:
-            widgets, status = {}, {}
+            panels, status = {}, {}
             changes.update({"ui.sidebar": None, "ui.density": None})
-            done = "reset the layout (sidebar, density, widgets and status segments)"
+            done = "reset the layout (sidebar, density, panels and status segments)"
     else:
         raise ValueError(f"usage: {UI_USAGE}")
     if verb in ("hide", "show", "move", "title", "collapse", "expand", "reset"):
-        changes["ui.widgets"], changes["ui.status"] = widgets or None, status or None
+        changes["ui.widgets"], changes["ui.status"] = panels or None, status or None
     return done, changes
 
 
@@ -547,11 +548,11 @@ def _ui(args: str, ctx: Context) -> None:
         print(f"A {' or '.join(project)} settings file also sets ui.*: it beats this change where it sets the same thing.")
 
 
-def _ui_widget(app: App, verb: str, name: str) -> None:
-    """Raise ``ValueError`` unless ``name`` is a widget or panel (a status segment has no heading to title or collapse)."""
-    is_widget, _ = _ui_targets(app, name)
-    if not is_widget:
-        raise ValueError(f"/ui {verb}: {name} is a status segment; only widgets and panels have a heading")
+def _ui_panel(app: App, verb: str, name: str) -> None:
+    """Raise ``ValueError`` unless ``name`` is a panel (a status segment has no heading to title or collapse)."""
+    is_panel, _ = _ui_targets(app, name)
+    if not is_panel:
+        raise ValueError(f"/ui {verb}: {name} is a status segment; only panels have a heading")
 
 EXT_USAGE = f"/ext [list|search <query> [category]|publish <path> [name]|{ext_settings.USAGE.removeprefix('/ext ')}]"
 
@@ -620,46 +621,58 @@ def _pick_marketplace(app: App) -> str | None:
 
 
 def _ext_picker(app: App) -> None:
-    """Open the extensions screen if the frontend has one, else pick a marketplace and a category with prompts.
+    """Pick a marketplace, then tick what to have of it: in one list with a filter and details if the frontend has one,
+    else category by category with prompts.
 
     Either way, ticked extensions are installed and unticked ones uninstalled; ticked extensions whose installed
     copy is not the offered version (the newest one written for this minimal's API) are offered for update, and
     those with local changes start unticked and say that updating overwrites them. Nothing changes on disk until
     every question is answered.
     """
-    browse = getattr(app.frontend, "browse_extensions", None)
-    if browse is not None:
-        _ext_browser(app, browse)
-    else:
-        _ext_prompts(app)
-
-
-def _ext_browser(app: App, browse: Callable[[ExtBrowseState, str], ExtBrowseResult | None]) -> None:
-    """Run the extensions screen until it is closed; each time it asks to apply, apply and reopen it where it was."""
-    state = ExtBrowseState()
-    while (result := browse(state, app.cwd)) is not None:
-        catalog = state.catalogs[result.url]
-        entries = [e for e in catalog.entries if entry_key(e) in result.ticked or e.installed]
-        gone = [o for o in catalog.gone if gone_key(o) not in result.ticked]
-        ticked = {(e.listing.category, e.listing.name) for e in entries if entry_key(e) in result.ticked}
-        if _apply_changes(app, entries, ticked, gone):
-            state.catalogs.pop(result.url)  # what is installed has changed: fetch it again
-            state.ticks.pop(result.url)
-
-
-def _ext_prompts(app: App) -> None:
-    """The prompt-by-prompt picker: a marketplace, a category, then its extensions to tick."""
     url = _pick_marketplace(app)
     if url is None:
         print("Cancelled.")
         return
-    by_category: dict[str, list[marketplace.Entry]] = {}
-    for entry in marketplace.catalog(url, app.cwd):
-        by_category.setdefault(entry.listing.category, []).append(entry)
+    entries = marketplace.catalog(url, app.cwd)
     gone = marketplace.orphans(app.cwd, url)  # catalog() has just synced url's clone
-    if not by_category and not gone:
+    if not entries and not gone:
         print(f"No extensions in {url}.")
         return
+    browse = getattr(app.frontend, "browse", None)
+    if browse is not None:
+        _ext_browser(app, url, entries, gone, browse)
+    else:
+        _ext_prompts(app, url, entries, gone)
+
+
+def _ext_browser(
+    app: App, url: str, entries: list[marketplace.Entry], gone: list[marketplace.Orphan], browse: Callable[..., list[str] | None]
+) -> None:
+    """Everything ``url`` has in one list to tick, with the details of the highlighted item beside it."""
+    offered = {entry_key(e): e for e in entries}
+    dropped = {gone_key(o): o for o in gone}
+    options = [
+        (key, e.listing.name, " · ".join(filter(None, (e.listing.category, status_text(e)))), bool(e.installed))
+        for key, e in offered.items()
+    ]
+    options += [(key, o.name, f"{o.category} · no longer offered", True) for key, o in dropped.items()]
+
+    def details(key: str) -> str:
+        return entry_detail(offered[key]) if key in offered else gone_detail(dropped[key], url)
+
+    ticked = browse(f"Extensions · {marketplace.label(url)}", options, details)
+    if ticked is None:
+        print("Cancelled.")
+        return
+    chosen = {(e.listing.category, e.listing.name) for key, e in offered.items() if key in ticked}
+    _apply_changes(app, entries, chosen, [o for key, o in dropped.items() if key not in ticked])
+
+
+def _ext_prompts(app: App, url: str, found: list[marketplace.Entry], gone: list[marketplace.Orphan]) -> None:
+    """The prompt-by-prompt picker: a category, then its extensions to tick."""
+    by_category: dict[str, list[marketplace.Entry]] = {}
+    for entry in found:
+        by_category.setdefault(entry.listing.category, []).append(entry)
     options = [(c, category_label(c, entries)) for c, entries in by_category.items()]
     if gone:
         options.append((_ORPHANS, f"No longer offered by {marketplace.label(url)} ({len(gone)} installed)"))
@@ -824,7 +837,7 @@ def _complete_ui(args: str, ctx: Context) -> list[str]:
     registry = _app(ctx).registry
     if verb in ("sidebar", "density") and last:
         return _complete_word(args, config.UI_SIDEBARS if verb == "sidebar" else config.UI_DENSITIES)
-    names = [*registry.widgets, *registry.panels]
+    names = list(registry.panels)
     if verb in ("title", "collapse", "expand") and last:
         return _complete_word(args, names)
     if verb in ("hide", "show", "reset") and last:

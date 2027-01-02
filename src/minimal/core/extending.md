@@ -17,7 +17,7 @@ After writing or editing an extension, call `reload_extensions` and fix any repo
 ```python
 """Counts the words of a file."""
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 from pathlib import Path
 
