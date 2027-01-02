@@ -296,7 +296,7 @@ class UiCommandTest(CoreBase):
         app = self.console()
         for line, problem in (
             ("hide nothing", "no panel or status segment called 'nothing'; panels: notes, tasks; status segments: clock, context"),
-            ("move tasks middle", "tasks goes in one of top, bottom, sidebar, left, footer, not 'middle'"),
+            ("move tasks middle", "tasks goes in one of header, top, bottom, sidebar, left, footer, not 'middle'"),
             ("move clock footer", "clock goes in one of left, right, not 'footer'"),
             ("move tasks top x", "the order must be an integer"),
             ("sidebar up", "/ui sidebar: use one of right, left, hidden"),

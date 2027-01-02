@@ -1,12 +1,12 @@
 # Writing extensions
 
-An extension is Python code defining `register(minimal)`. It can add tools for the model, slash commands, providers, event hooks, system-prompt notes and sections, modes, widgets, status-line segments, colour themes and a header logo, and run agents of its own. This guide covers minimal API 2.6 ([API versions](#api-versions)).
+An extension is Python code defining `register(minimal)`. It can add tools for the model, slash commands, providers, event hooks, system-prompt notes and sections, modes, panels, status-line segments, colour themes and a header logo, and run agents of its own. What the Python components cannot draw, it can draw with React in a `ui.tsx` ([below](#drawing-with-react-uitsx)). This guide covers minimal API 3.0; for an extension written for API 2, see [Moving from API 2 to 3](#moving-from-api-2-to-3).
 
 ```python
 """Greets the user."""
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -38,7 +38,7 @@ The model's system prompt tells it which folders those are, so what it writes lo
 An extension is either:
 
 - **a file**, `name.py`; or
-- **a package folder**, `name/` with an `__init__.py` that defines `register`. The other modules in the folder are helpers, imported with relative imports (`from .helpers import X`). Every `.py` in the folder is re-read on reload, so edits to helpers take effect.
+- **a package folder**, `name/` with an `__init__.py` that defines `register`. The other modules in the folder are helpers, imported with relative imports (`from .helpers import X`). Every `.py` in the folder is re-read on reload, so edits to helpers take effect. A `ui.tsx` next to `__init__.py` holds the components it draws with React ([below](#drawing-with-react-uitsx)).
 
 If both `name.py` and `name/` exist, only `name.py` loads and the reload reports an error.
 
@@ -54,15 +54,15 @@ Metadata is read from the source without running it (for a package, from `__init
 | -------------- | ---------------------------------------------------------------------------------------------------------- |
 | docstring      | Its first line is the description shown by the marketplace (required to publish)                           |
 | `__version__`  | `"1.0"`: a string, required by the marketplace; shown as `minimal.version`                                 |
-| `__api__`      | `"2"`: the [API version](#api-versions) it is written for, required. `"2"` runs on any 2.x; `"2.1"` needs 2.1 or a later 2.x |
+| `__api__`      | `"3"`: the [API version](#api-versions) it is written for, required. `"3"` runs on any 3.x; `"3.1"` needs 3.1 or a later 3.x |
 | `__dependencies__` | `["termaid>=0.3"]`: optional list of third-party packages it needs (name, extras, version comparisons; no URLs or options). `/ext` and `ext_install` offer to install the missing ones into minimal's Python after installing the extension |
 | `__tags__`     | `["git", "ui"]`: optional list of lowercase keywords (`[a-z0-9_-]+`) that `/ext search` and `ext_search` match besides the name and description; shown after the description |
-| `__depends__`  | `["modes"]`: optional list of extension ids ([ids](#layout-and-where-to-save)) that must be loaded before this one. It is loaded after them; if one is missing, failed or skipped, this one is skipped with `needs 'modes': install it with /ext`. API 2.3 |
-| `__conflicts__` | `["legacy_menu"]`: optional list of extension ids it cannot be loaded with. Whichever of the two loads first stays; the other is skipped with `conflicts with 'legacy_menu', which is already loaded`. API 2.3 |
+| `__depends__`  | `["modes"]`: optional list of extension ids ([ids](#layout-and-where-to-save)) that must be loaded before this one. It is loaded after them; if one is missing, failed or skipped, this one is skipped with `needs 'modes': install it with /ext`. |
+| `__conflicts__` | `["legacy_menu"]`: optional list of extension ids it cannot be loaded with. Whichever of the two loads first stays; the other is skipped with `conflicts with 'legacy_menu', which is already loaded`. |
 
 `__depends__` and `__conflicts__` are ids, not package names (those are `__dependencies__`), and are read without running the extension: `minimal ext check` fails a malformed list, an extension that lists itself, and an id in both. Loading goes in the usual order (bundled, global, project, `--ext`; alphabetical in a folder), except that an extension comes after the ones it depends on; a dependency cycle skips its members. `/ext list` shows each extension's `needs` and `conflicts with`.
 
-An extension without `__api__` is not loaded (`declares no __api__; add __api__ = "2"`), and neither is one written for another major version (`written for minimal API 1, this minimal has API 2.6: install a version of it made for API 2`) or a newer minor (`needs minimal API 2.7, this minimal has API 2.6: upgrade minimal`).
+An extension without `__api__` is not loaded (`declares no __api__; add __api__ = "3"`), and neither is one written for another major version (`written for minimal API 2, this minimal has API 3.0: install a version of it made for API 3`) or a newer minor (`needs minimal API 3.1, this minimal has API 3.0: upgrade minimal`).
 
 ## `minimal`: the `Extension`
 
@@ -74,10 +74,10 @@ An extension without `__api__` is not loaded (`declares no __api__; add __api__ 
 | `tools`                | Every registered tool by name (read-only, live): `minimal.tools["bash"].run(input, ctx)` reuses one |
 | `settings`             | What `declare_settings` returned; empty before it is called                                         |
 | `project_trusted`      | `bool`, read-only: the user trusted the current project ([Project trust](#project-trust)). Already right while `register` runs |
-| `builtin_commands()`   | API 2.4. `frozenset` of the names (no `/`) of minimal's own slash commands. They are registered before any extension loads, so it is complete inside `register`: use it to avoid shadowing one by accident, or to decide to hand over with `ctx.run_command(line, builtin=True)`. Extension commands are not in it. The terminal UI's own `/theme` is added when the UI starts, so it is in the set only from the first `/reload` on |
-| `ctx`                  | API 2.4. The app's `Context` once `register` has returned, for code outside any call: a timer or watcher thread, a subscription. `None` while `register` runs and under `minimal ext check` ([Using `ctx` outside a call](#using-ctx-outside-a-call)) |
-| `report_problem(text)` | API 2.4. Records a non-fatal problem: the extension still loads and the reload summary shows `Warning: <id>: <text>` ([Settings](#settings)). `ValueError` for empty text |
-| `set_command_wrapper(fn)` | API 2.5. `fn(argv, ctx) -> argv` rewrites the argv of every `bash` call (`["/bin/bash", "-c", command]`) and, from API 2.6, of every `ctx.run_process` call: the seam a sandbox plugs into. Minimal still scrubs the environment and applies the timeout and the process-group kill. An exception from `fn`, or a result that is not a non-empty list of strings, fails the call with `command wrapper failed: ...` and nothing runs unwrapped. One wrapper at a time: a second registration raises `ValueError`; `/reload` clears it |
+| `builtin_commands()`   | `frozenset` of the names (no `/`) of minimal's own slash commands. They are registered before any extension loads, so it is complete inside `register`: use it to avoid shadowing one by accident, or to decide to hand over with `ctx.run_command(line, builtin=True)`. Extension commands are not in it. The terminal UI's own `/theme` is added when the UI starts, so it is in the set only from the first `/reload` on |
+| `ctx`                  | The app's `Context` once `register` has returned, for code outside any call: a timer or watcher thread, a subscription. `None` while `register` runs and under `minimal ext check` ([Using `ctx` outside a call](#using-ctx-outside-a-call)) |
+| `report_problem(text)` | Records a non-fatal problem: the extension still loads and the reload summary shows `Warning: <id>: <text>` ([Settings](#settings)). `ValueError` for empty text |
+| `set_command_wrapper(fn)` | `fn(argv, ctx) -> argv` rewrites the argv of every `bash` call (`["/bin/bash", "-c", command]`) and of every `ctx.run_process` call: the seam a sandbox plugs into. Minimal still scrubs the environment and applies the timeout and the process-group kill. An exception from `fn`, or a result that is not a non-empty list of strings, fails the call with `command wrapper failed: ...` and nothing runs unwrapped. One wrapper at a time: a second registration raises `ValueError`; `/reload` clears it |
 
 ### Tools
 
@@ -92,9 +92,9 @@ minimal.register_tool("hello", lambda input, ctx: "text", description="...", inp
 ```
 
 - `@minimal.tool(name=None, *, description="", input_schema=None, confirm=False, subject_key=None, read_only=False)`: the name defaults to the function's, the description to the first line of its docstring. Returns the function unchanged.
-- `register_tool(name, run, description="", input_schema=None, confirm=False, subject_key=None, read_only=False)`: the same without a decorator. API 2.6: it may also be called after `register` returned, from any thread (a lazy tool, such as one discovered by a background thread): the tool is offered from the next model request. A `/reload` drops it like every tool, so `register` must register it again; iterate `list(ctx.tools)`, not `ctx.tools`, in code that can run while another thread registers. After a `/reload` or exit, the old extension's `register_tool` raises `RuntimeError` (`... was unloaded`): stop background work in `on_dispose`.
-- `run(input, ctx)` returns the text the model sees. An exception becomes an `is_error` result, so the model can correct itself. It may also return a non-empty list of `{"type": "text", "text": ...}` and `image_block(data, media_type)` blocks (API 2.3): the model then sees the picture too (the built-in `read` does this for PNG, JPEG, GIF and WebP files up to 3.75 MB). `tool_result` handlers and panels see the text, with `[image: image/png, 1234 bytes]` in place of each picture, and rewriting the output replaces the pictures too.
-- `read_only=True` (API 2.3) says the tool changes nothing and `run` is thread-safe. When one model reply calls several tools, a run of consecutive calls to `read_only` tools runs concurrently, on worker threads, at most `tools.max_parallel` (default 4) at a time; every other call runs alone, after the ones before it finished. Calls are still announced, vetted (`tool_call` handlers, permissions, confirmation) and answered one by one in the order of the reply, on the thread that runs the turn, and the results always go back in that order: only `run` itself overlaps. Built-in `read`, `grep` and `glob` are `read_only`. API 2.4: `read_only` may also be a function `read_only(input, ctx) -> bool`, like `confirm`, asked once per call when the reply's calls are scheduled (a `gh` tool that only reads for `pr view` and writes for `pr merge`); a call whose function raises counts as not read-only, and a plain `bool` works as before. Not to be confused with a [mode's](#modes) `read_only`, which blocks tools that ask for confirmation. Interrupting a batch stops waiting for it: calls not started never run, and every call still gets its result.
+- `register_tool(name, run, description="", input_schema=None, confirm=False, subject_key=None, read_only=False)`: the same without a decorator. It may also be called after `register` returned, from any thread (a lazy tool, such as one discovered by a background thread): the tool is offered from the next model request. A `/reload` drops it like every tool, so `register` must register it again; iterate `list(ctx.tools)`, not `ctx.tools`, in code that can run while another thread registers. After a `/reload` or exit, the old extension's `register_tool` raises `RuntimeError` (`... was unloaded`): stop background work in `on_dispose`.
+- `run(input, ctx)` returns the text the model sees. An exception becomes an `is_error` result, so the model can correct itself. It may also return a non-empty list of `{"type": "text", "text": ...}` and `image_block(data, media_type)` blocks: the model then sees the picture too (the built-in `read` does this for PNG, JPEG, GIF and WebP files up to 3.75 MB). `tool_result` handlers and panels see the text, with `[image: image/png, 1234 bytes]` in place of each picture, and rewriting the output replaces the pictures too.
+- `read_only=True` says the tool changes nothing and `run` is thread-safe. When one model reply calls several tools, a run of consecutive calls to `read_only` tools runs concurrently, on worker threads, at most `tools.max_parallel` (default 4) at a time; every other call runs alone, after the ones before it finished. Calls are still announced, vetted (`tool_call` handlers, permissions, confirmation) and answered one by one in the order of the reply, on the thread that runs the turn, and the results always go back in that order: only `run` itself overlaps. Built-in `read`, `grep` and `glob` are `read_only`. `read_only` may also be a function `read_only(input, ctx) -> bool`, like `confirm`, asked once per call when the reply's calls are scheduled (a `gh` tool that only reads for `pr view` and writes for `pr merge`); a call whose function raises counts as not read-only, and a plain `bool` works as before. Not to be confused with a [mode's](#modes) `read_only`, which blocks tools that ask for confirmation. Interrupting a batch stops waiting for it: calls not started never run, and every call still gets its result.
 - `confirm` is `True` to ask the user before every call, or `confirm(input, ctx) -> bool` to decide per call. `-y` skips the question.
 - `subject_key` names the `input` field that [permission rules](settings.md#permissions) `name(pattern)` match. With `subject_key="url"`, the rule `fetch(https://example.com/*)` in `permissions.allow` runs matching calls without asking, and in `permissions.deny` blocks them. Without it, only the bare rule `fetch` applies to the tool. Built-in tools use `command` (`bash`) and `path` (`read`, `write`, `edit`, `grep`, `glob`).
 
@@ -113,8 +113,8 @@ def greet(args, ctx):
 ```
 
 - `@minimal.command(name=None, *, description="", terminal=False, complete=None)` / `register_command(name, run, description="", terminal=False, complete=None)` add `/name`, run as `run(args, ctx)` with the text after the name. What it prints appears in the transcript. `terminal=True` runs it with the UI suspended, in the real terminal.
-- `complete(args, ctx)` (API 2.3) returns candidate completions for the argument text typed after `/name `: `args` is everything after the single space that follows the name, and each returned string **replaces the whole argument text** (`/greet a` → `["alice", "alan"]`; for several words, return the earlier words again). Filter by `args` yourself and keep it fast: it runs on the UI thread after each keystroke. The terminal UI lists the candidates in the composer's popup, `Tab` puts them in the text one after the other, and `Enter` sends the text as it is. A function that raises or does not return a list of strings is reported once (until the next reload) and offers nothing. The built-in `/theme`, `/mode`, `/resume`, `/provider`, `/login`, `/logout` and `/ext` complete the same way.
-- A `terminal` command (API 2.4) may **return a str**: it is shown in the transcript when the interface comes back, because what a `terminal` command prints goes to the real terminal and is gone on resume. Blank text and other return values are ignored; a command that is not `terminal` returns nothing the UI reads (print, or use `ctx.show`). `ctx.show(text)` inside it is held and drawn at the same moment.
+- `complete(args, ctx)` returns candidate completions for the argument text typed after `/name `: `args` is everything after the single space that follows the name, and each returned string **replaces the whole argument text** (`/greet a` → `["alice", "alan"]`; for several words, return the earlier words again). Filter by `args` yourself and keep it fast: it runs after each keystroke, and an answer that comes after the next one is dropped. The terminal UI lists the candidates in the composer's popup, `Tab` puts them in the text one after the other, and `Enter` sends the text as it is. A function that raises or does not return a list of strings is reported once (until the next reload) and offers nothing. The built-in `/theme`, `/mode`, `/resume`, `/provider`, `/login`, `/logout` and `/ext` complete the same way.
+- A `terminal` command may **return a str**: it is shown in the transcript when the interface comes back, because what a `terminal` command prints goes to the real terminal and is gone on resume. Blank text and other return values are ignored; a command that is not `terminal` returns nothing the UI reads (print, or use `ctx.show`). `ctx.show(text)` inside it is held and drawn at the same moment.
 
 ### Events
 
@@ -144,17 +144,17 @@ minimal.on("turn_end", lambda event: None)
 | `agent_start`    | `ctx`, `agent_id`, `parent_id`, `name`, `prompt`  | ignored                                                                |
 | `agent_end`      | `ctx`, `agent_id`, `parent_id`, `name`, `status`, `text`, `usage`, `error` | ignored                                           |
 | `mode_change`    | `ctx`, `old`, `new`                              | ignored                                                                |
-| `theme_change`   | `ctx`, `name`, `dark`                            | ignored; the terminal UI's colour theme changed (`/theme`, `Ctrl+P`, reload): API 2.3 |
-| `notify`         | `ctx`, `text`, `kind`, `source`                  | ignored; a notice is about to be shown: API 2.4                        |
+| `theme_change`   | `ctx`, `name`, `dark`                            | ignored; the terminal UI's colour theme changed (`/theme`, `ctx.set_theme`, reload) |
+| `notify`         | `ctx`, `text`, `kind`, `source`                  | ignored; a notice is about to be shown                        |
 
 - `tool_result` sees the tool's whole output: `bash` output is not clipped until after the handlers run (up to 1 MB captured), so a handler can compress it.
 - `turn_end` fires when a loop ends with a reply without tool calls. `nested` is `True` for a loop run inside a tool (`ctx.run_agent`, such as the subagent), whose `messages` are its own history, not `ctx.messages`. Skip nested loops for session-level work: `if event["nested"]: return`.
 - `session_start` fires once per process, when the terminal UI is up; `resumed` is true if the session already had messages (`-c`, `-s`). A reload does not fire it again.
 - `session_switch` fires when `/new`, `/resume`, `/fork`, `ctx.new_session` or `ctx.fork` replace the session, after the old one is saved.
 - `turn_start` fires when the user sends a message, before it is added to the history.
-- `before_request` fires before every model request of a loop (`nested` as in `turn_end`). What a handler returns is sent instead for that request only: the history is not changed. `options` are the request options for the provider (`max_tokens`, `temperature`, `reasoning_effort`; empty for its defaults), and a returned `options` dict is merged into them. Combined by key, the last handler wins; a value of the wrong type is ignored with a warning. Do not mutate what you receive: return copies. A returned `messages` is a view for this one request: the session history is not changed, the next request starts from the real history again, and the handler must return its view on every request (API 2.6 guarantees this). Raise `TurnInterrupted` to stop the turn before the request is sent.
-- `after_response` fires after each reply is added to the history; `usage` is the reply's `Usage`, or `None`. API 2.4 added `model` and `provider` (what answered, after any `provider_error` switch; `f"{provider}/{model}"` is the key of `ctx.usage.by_model`) and `source`: `"loop"` for a reply of an agent loop, `"complete"` for one of `ctx.complete` / `ctx.complete_text`, which is **not** in any history (so a handler that reads `ctx.messages` or counts replies of the conversation skips `source == "complete"`, while one adding up `usage` for a cost budget wants every event). For a `complete` made by an agent's tool, `nested` is `True`.
-- `notify` (API 2.4) fires before a notice is shown: `ctx.notify(text, kind)` (`source` `"extension"`) and minimal's own notices such as a mode that is no longer registered (`source` `"core"`); `kind` is `"info"`, `"warning"` or `"error"`. Keep a history of notices with it. A handler that calls `ctx.notify` only shows that notice (it does not fire `notify` again), and a handler that raises is reported and skipped, as for every event. The terminal UI's own toasts (e.g. a failed prompt-history save) do not fire it.
+- `before_request` fires before every model request of a loop (`nested` as in `turn_end`). What a handler returns is sent instead for that request only: the history is not changed. `options` are the request options for the provider (`max_tokens`, `temperature`, `reasoning_effort`; empty for its defaults), and a returned `options` dict is merged into them. Combined by key, the last handler wins; a value of the wrong type is ignored with a warning. Do not mutate what you receive: return copies. A returned `messages` is a view for this one request: the session history is not changed, the next request starts from the real history again, and the handler must return its view on every request. Raise `TurnInterrupted` to stop the turn before the request is sent.
+- `after_response` fires after each reply is added to the history; `usage` is the reply's `Usage`, or `None`. `model` and `provider` are what answered (after any `provider_error` switch; `f"{provider}/{model}"` is the key of `ctx.usage.by_model`) and `source` is `"loop"` for a reply of an agent loop, `"complete"` for one of `ctx.complete` / `ctx.complete_text`, which is **not** in any history (so a handler that reads `ctx.messages` or counts replies of the conversation skips `source == "complete"`, while one adding up `usage` for a cost budget wants every event). For a `complete` made by an agent's tool, `nested` is `True`.
+- `notify` fires before a notice is shown: `ctx.notify(text, kind)` (`source` `"extension"`) and minimal's own notices such as a mode that is no longer registered (`source` `"core"`); `kind` is `"info"`, `"warning"` or `"error"`. Keep a history of notices with it. A handler that calls `ctx.notify` only shows that notice (it does not fire `notify` again), and a handler that raises is reported and skipped, as for every event. The terminal UI's own toasts (e.g. a failed prompt-history save) do not fire it.
 - `shutdown` fires when minimal exits.
 - `agent_start` and `agent_end` bracket every agent loop: the user's turn (`name` `"main"`, `prompt` the user's message) and each `ctx.run_agent` ([Agents](#agents)). `agent_end` fires however the loop ended, after its `turn_end` (if it had one) and before the caller gets the result; `status` is `done`, `interrupted`, `error` or `max_turns`, `text` the last reply's text, `usage` the `Usage` summed over the loop's replies and `error` the message of a failure, else `None`.
 - `mode_change` fires when the current mode changes (`ctx.set_mode`, `/mode`, `Shift+Tab`, a reload that lost the mode); `old` and `new` are mode names or `None` for no mode ([Modes](#modes)). It runs on the thread that changed the mode: for `Shift+Tab` and `/mode` a worker thread (like a command), so a handler may use `ctx.ui`; the status line is redrawn after the handlers ran, whichever thread changed the mode.
@@ -176,9 +176,9 @@ def backoff(event):
 | `register_mode(name, *, description, tools=None, exclude_tools=(), system_note="", read_only=False)` | A mode: a restriction on the model's tools ([Modes](#modes)) |
 | `register_provider(name, create, default_model, env_keys=(), description="")` | A model integration: `create()` returns a `Provider` (see [Adding a provider](architecture.md#adding-a-provider)) |
 | `add_provider(spec)`                                                | A ready-made `ProviderSpec`; with `openai_compatible(name, base_url, default_model, *, key_env=None, description="")` it adds one more OpenAI-compatible server (Ollama, OpenRouter, vLLM…) with its own URL and key, next to `openai` and each other. `key_env=None` means no key (a local server). Needs the `openai` package (`mnml-agent[openai]`) |
-| `register_widget(name, create, area="sidebar")`                     | A terminal UI widget ([Widgets](#widgets))                    |
 | `register_status(name, render, side="right")`                       | A status-line segment ([Status segments](#status-segments))   |
-| `register_panel(name, render, area="sidebar", live=None, interval=0)` | Styled text in the terminal UI ([Panels](#panels))          |
+| `@panel(...)`, `register_panel(name, render, area="sidebar", live=None, interval=0)` | Text or components around the conversation ([Panels](#panels)) |
+| `component(name, props=None, on_event=None, *, key="")`             | Not a registration: what the extension's `ui.tsx` exports as `name`, to return from a panel or a view ([`ui.tsx`](#drawing-with-react-uitsx)) |
 | `register_renderer(kind, render)`                                   | Draws a code fence, an alert or a tool call yourself ([Renderers](#renderers)) |
 | `register_theme(name, *, dark, background, foreground, accent, **colors)` | A colour theme ([Themes](#themes))                      |
 | `register_logo(art, colors, align="center")`                        | Pixel art in the welcome header ([Header logo](#header-logo)) |
@@ -204,34 +204,34 @@ def register(minimal):
 - A value must have its default's type. `bool` is strict (`1` is not `true`); a `float` default accepts an `int`.
 - An unknown key or a value of the wrong type is ignored, keeping the default, and reported by `/reload` (and by `reload_extensions`), e.g. `lenses: unknown setting 'min' (declared: min_chars, head, tail)` or `lenses: setting 'head' must be int`.
 - Call it once; a second call raises `ValueError`.
-- `declare_settings(defaults, schema=None)` (API 2.3) also takes `schema`: for any key of `defaults`, `{"description": str, "enum": [...], "min": n, "max": n}` (every field optional; `min`/`max` for numbers, `enum` a non-empty list of values of the default's type). A value outside it is a load error naming `extensions.settings.<id>.<key>` and the default stays. A schema that names an unknown key, has an unknown field or is not satisfied by its own default raises `ValueError` (so `minimal ext check` reports it).
-- `"merge"` (API 2.4) in a schema entry of a setting whose default is a `dict`: `"replace"` (the default) lets the highest layer that sets the key replace the lower layers' value; `"deep"` merges the objects of the global, project and local layers key by key (nested objects too; lists and scalars are replaced by the higher layer), so a project can add or change one entry of a user's table: `declare_settings({"tools": {}}, {"tools": {"merge": "deep"}})`. A non-`dict` default with `"merge": "deep"` raises `ValueError`. The trust rules of a project's `extensions.settings` apply as before; `ctx.settings.get("extensions.settings.<id>.<key>")` reads the same merged value.
-- `minimal.report_problem(text)` (API 2.4) is for what is not worth failing over: two settings that are fine alone but contradict each other, a missing optional binary, a value you clamped. Call it after `declare_settings` when a cross-field check fails and carry on with a fallback. The reload summary (`/reload`, `ctx.reload()`) lists it as `Warning: <id>: <text>` after the `Failed:` lines, the terminal UI shows it, `/ext list` prints it, and `minimal ext check` prints `WARN <name>: <text>` without failing the exit status. `reload_extensions` does not raise for it (only `Failed:` lines make the model's tool raise); raise from `register` instead to fail the extension.
+- `declare_settings(defaults, schema=None)` also takes `schema`: for any key of `defaults`, `{"description": str, "enum": [...], "min": n, "max": n}` (every field optional; `min`/`max` for numbers, `enum` a non-empty list of values of the default's type). A value outside it is a load error naming `extensions.settings.<id>.<key>` and the default stays. A schema that names an unknown key, has an unknown field or is not satisfied by its own default raises `ValueError` (so `minimal ext check` reports it).
+- `"merge"` in a schema entry of a setting whose default is a `dict`: `"replace"` (the default) lets the highest layer that sets the key replace the lower layers' value; `"deep"` merges the objects of the global, project and local layers key by key (nested objects too; lists and scalars are replaced by the higher layer), so a project can add or change one entry of a user's table: `declare_settings({"tools": {}}, {"tools": {"merge": "deep"}})`. A non-`dict` default with `"merge": "deep"` raises `ValueError`. The trust rules of a project's `extensions.settings` apply as before; `ctx.settings.get("extensions.settings.<id>.<key>")` reads the same merged value.
+- `minimal.report_problem(text)` is for what is not worth failing over: two settings that are fine alone but contradict each other, a missing optional binary, a value you clamped. Call it after `declare_settings` when a cross-field check fails and carry on with a fallback. The reload summary (`/reload`, `ctx.reload()`) lists it as `Warning: <id>: <text>` after the `Failed:` lines, the terminal UI shows it, `/ext list` prints it, and `minimal ext check` prints `WARN <name>: <text>` without failing the exit status. `reload_extensions` does not raise for it (only `Failed:` lines make the model's tool raise); raise from `register` instead to fail the extension.
 - The user does not have to edit JSON: `/ext settings` lists every loaded extension's settings with their value, default and description, `/ext settings <id>` details one, `/ext settings <id> <key> <value>` validates and writes it to the global settings file and reloads, and `/ext settings <id> <key> reset` removes it. Put a `description` on every key, it is what the user reads there.
 
 ## `ctx`: the `Context`
 
-Tools, commands, event payloads, widgets and status segments receive a `Context` as `ctx`. Its properties read minimal live, so a `ctx` kept by a widget always sees the current session, model and tools, and it is safe to use from the thread that runs a turn.
+Tools, commands, event payloads, panels and status segments receive a `Context` as `ctx`. Its properties read minimal live, so a `ctx` you keep always sees the current session, model and tools, and it is safe to use from the thread that runs a turn.
 
 | Member                           | What it is                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
-| `cwd`                            | Working directory of tools and of the system prompt. For the `ctx` of an agent started with `run_agent(cwd=...)` (and the agents it starts) that folder (API 2.4) |
+| `cwd`                            | Working directory of tools and of the system prompt. For the `ctx` of an agent started with `run_agent(cwd=...)` (and the agents it starts) that folder |
 | `messages`                       | The current session's messages in the canonical format (live)                              |
 | `session_id`                     | The current session's id                                                                   |
 | `provider_name`, `model`         | Current provider and model                                                                 |
-| `max_turns`                      | Most model requests one user turn may make (the `agent.max_turns` setting, default 50) and the default of `run_agent`'s `max_turns` (API 2.3) |
-| `reasoning_effort`, `set_reasoning_effort(value)` | How much the model is asked to think: `"low"`, `"medium"`, `"high"` or `None` (the provider's default). It starts as the `reasoning_effort` setting; `set_reasoning_effort` changes it for the session (`ValueError` for another value; `None` clears it) (API 2.3). For the `ctx` of an agent started with `run_agent(reasoning_effort=...)` that value (API 2.4) |
+| `max_turns`                      | Most model requests one user turn may make (the `agent.max_turns` setting, default 50) and the default of `run_agent`'s `max_turns` |
+| `reasoning_effort`, `set_reasoning_effort(value)` | How much the model is asked to think: `"low"`, `"medium"`, `"high"` or `None` (the provider's default). It starts as the `reasoning_effort` setting; `set_reasoning_effort` changes it for the session (`ValueError` for another value; `None` clears it). For the `ctx` of an agent started with `run_agent(reasoning_effort=...)` that value |
 | `context_tokens`                 | Context size after the last reply that reported usage, or `None`                           |
 | `tools`                          | Every registered tool by name (read-only, live)                                            |
-| `agent_id`, `parent_id`          | The agent this `ctx` belongs to: `"main"` and `None` for the user's turn, commands and widgets; for the `ctx` a tool or handler of a `run_agent` agent gets, that agent's id and its parent's ([Agents](#agents)) |
+| `agent_id`, `parent_id`          | The agent this `ctx` belongs to: `"main"` and `None` for the user's turn, commands and panels; for the `ctx` a tool or handler of a `run_agent` agent gets, that agent's id and its parent's ([Agents](#agents)) |
 | `project_trusted`                | `bool`: the user trusted the current project ([Project trust](#project-trust))              |
 | `cancelled`                      | `bool`: the user interrupted the turn or command in progress (or `cancel_agent` stopped the agent this `ctx` belongs to); poll it in long loops |
 | `check_cancelled()`              | Raise `TurnInterrupted` if `cancelled`                                                      |
-| `run_process(argv, *, timeout=120, input=None, cwd=None, env=None)` | API 2.6. Runs a program and waits: returns `ProcessResult(returncode, stdout, stderr)` (a non-zero exit is returned, not raised). It runs as `bash` does: its own process group, killed on a timeout or an interrupt; the command wrapper (the `sandbox` item) applies, with no opt-out; minimal's saved provider keys are not in its environment; `env` adds variables. `input` is written to its stdin (UTF-8), else it reads `/dev/null`; `cwd` is relative to `ctx.cwd` and must be a folder. Each stream keeps 1,000,000 bytes, decoded as UTF-8 with `\r` mapped to `\n`. Blocks; safe from any thread. `ValueError` for a bad `argv`, `timeout` or `cwd`; `RuntimeError` if the command wrapper failed (nothing ran); `TimeoutError` (`git timed out after 30s`); `TurnInterrupted` when the user interrupts; `OSError` if the program cannot start |
+| `run_process(argv, *, timeout=120, input=None, cwd=None, env=None)` | Runs a program and waits: returns `ProcessResult(returncode, stdout, stderr)` (a non-zero exit is returned, not raised). It runs as `bash` does: its own process group, killed on a timeout or an interrupt; the command wrapper (the `sandbox` item) applies, with no opt-out; minimal's saved provider keys are not in its environment; `env` adds variables. `input` is written to its stdin (UTF-8), else it reads `/dev/null`; `cwd` is relative to `ctx.cwd` and must be a folder. Each stream keeps 1,000,000 bytes, decoded as UTF-8 with `\r` mapped to `\n`. Blocks; safe from any thread. `ValueError` for a bad `argv`, `timeout` or `cwd`; `RuntimeError` if the command wrapper failed (nothing ran); `TimeoutError` (`git timed out after 30s`); `TurnInterrupted` when the user interrupts; `OSError` if the program cannot start |
 | `ui`                             | Questions to the user (below)                                                              |
 | `system_prompt()`                | The system prompt the next turn would send                                                 |
-| `complete(messages, *, system=None, tools=True, options=None, model=None, reasoning_effort=None)` | One model request with the current provider and model; returns a `Reply`. No tools are run; `tools=True` offers them anyway to keep the prompt cache warm. `options` (`max_tokens`, `temperature`, `reasoning_effort`) go over the ones a turn uses; `model` (API 2.3) uses another model of the current provider. A failed request goes to the `provider_error` handlers, which may retry it (a transient error is retried as for a turn, see `retry.max_attempts`), and it counts in `usage`. Interruptible |
-| `complete_text(prompt, *, system=None, model=None, max_tokens=1024, messages=None, options=None, reasoning_effort=None)` | API 2.3. Asks one question and returns the answer as text: one request with `prompt` as the only message, no tools and no system prompt unless `system` is given (pass `ctx.system_prompt()` for the session's); not added to the history. For titles, summaries and classifications. `ValueError` for an empty prompt or a bad `max_tokens`. Interruptible, retried and counted like `complete` |
+| `complete(messages, *, system=None, tools=True, options=None, model=None, reasoning_effort=None)` | One model request with the current provider and model; returns a `Reply`. No tools are run; `tools=True` offers them anyway to keep the prompt cache warm. `options` (`max_tokens`, `temperature`, `reasoning_effort`) go over the ones a turn uses; `model` uses another model of the current provider. A failed request goes to the `provider_error` handlers, which may retry it (a transient error is retried as for a turn, see `retry.max_attempts`), and it counts in `usage`. Interruptible |
+| `complete_text(prompt, *, system=None, model=None, max_tokens=1024, messages=None, options=None, reasoning_effort=None)` | Asks one question and returns the answer as text: one request with `prompt` as the only message, no tools and no system prompt unless `system` is given (pass `ctx.system_prompt()` for the session's); not added to the history. For titles, summaries and classifications. `ValueError` for an empty prompt or a bad `max_tokens`. Interruptible, retried and counted like `complete` |
 | `run_agent(prompt, *, system_note="", exclude_tools=(), name=None, system=None, tools=None, model=None, provider=None, max_turns=None, cwd=None, reasoning_effort=None, mentions=False)` | Runs `prompt` as its own agent loop with an empty history and the same tools (minus `exclude_tools`), confirmations and permissions; returns the text of its last reply and raises what went wrong. `system_note` is appended to the system prompt; its `turn_end` has `nested` set. The other keywords: [Agents](#agents) |
 | `run_agent_result(prompt, **same)` | The same, but returns an `AgentResult` (`agent_id`, `text`, `usage`, `status`, `error`, `messages`) and reports a failure in it instead of raising ([Agents](#agents)) |
 | `agents()`                       | A snapshot list of `AgentInfo` of the agents of this session, running and finished ([Agents](#agents)) |
@@ -239,37 +239,34 @@ Tools, commands, event payloads, widgets and status segments receive a `Context`
 | `mode`, `modes()`, `mode_info(name=None)`, `set_mode(name)`, `cycle_mode()` | The current mode's name (`None`: no mode), every mode and its description, the `ModeSpec` of a mode (default the current one; `None` if none), switching (`None` leaves the mode; `ValueError` if unknown), and going to the next one ([Modes](#modes)) |
 | `prompt_sections()`              | The names of the system prompt's sections in order ([Prompt sections](#prompt-sections))    |
 | `new_session(messages)`          | Saves the current session and continues in a new one holding `messages` (its header names the old one as `parent`, which `/sessions` shows); returns the old id. `ValueError` if the new session cannot be locked |
-| `fork(at_index=None)`            | API 2.3. Continues in a new session that starts as a copy of `messages[:at_index]` (all of them by default); the current session stays saved as it is, the new header names it as `parent`, `session_switch` fires and the terminal UI redraws the transcript. Returns the new id. `ValueError` while a turn is running, for an index outside `0..len(messages)`, or when the cut would leave an assistant `tool_use` without the `tool_result` message after it (cut before the call or after its results) |
-| `truncate(at_index)`             | API 2.3. Drops `messages[at_index:]` from the current session, in place, and rewrites the session file atomically; returns how many messages it dropped. Same `ValueError`s as `fork`; it does not fire `session_switch` (same session, so `fork` first to keep the dropped part). Together they make rewind and undo extensions |
-| `usage`                          | API 2.3. `UsageTotals` of everything this minimal process has spent: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` and `requests`, counting the user's turns, the agents they start and `complete`/`complete_text`. A snapshot. Per process: a new or resumed session does not reset it and `minimal -c` starts again from zero. API 2.4: `usage.by_model` maps `"provider/model"` to a `UsageTotals` of that model alone (they sum to the totals), counting `complete` too; minimal has no prices, so a cost is `sum(price[m].input * t.input_tokens + price[m].output * t.output_tokens + ... for m, t in usage.by_model.items())` with your own table. `/usage` prints it |
-| `progress(text, *, key=None)`    | API 2.3. A one-line progress note (first line, at most 120 characters) shown next to the working indicator while a tool or command runs; `None` (or blank text) clears it, and the terminal UI clears it when the turn or command ends. Call it as often as you like, from any thread. The plain terminal prints each change on stderr when it is a terminal. API 2.4: every tool call has its own slot (so parallel `read_only` calls and agents do not overwrite each other), cleared when the call ends; `progress(None)` clears the caller's own; the frontend shows the slot set last, then `(+n more)` while `n` others are live. `key` names another slot (a background job's), which stays until `progress(None, key=...)` or the turn or command ends. `TypeError` for a `key` that is not a string |
-| `invalidate()`                   | API 2.3. Asks the UI to redraw panels, status segments and widgets (`render` and `refresh_state` run again). Cheap, coalesced and safe from any thread: call it from a poller or subscription when its data changed, instead of a panel `interval`. A frontend without panels does nothing |
-| `theme`                          | API 2.3. The terminal UI's current colour theme as a `ThemeInfo`: `name`, `dark` and `colors`, every colour of `THEME_COLORS` plus `background`, `foreground` and `accent` as `#rrggbb` (read-only). Read it again after `theme_change` |
-| `context_window`                 | API 2.3. The current model's context size in tokens, or `None` if unknown: the `context_window` setting, else the provider's own table, else minimal's table of the built-in providers' model families (longest name prefix). `context_tokens / context_window` is a gauge |
-| `git()`                          | API 2.3. The working directory's repository as a cached `GitInfo` (`branch`, `dirty`, `ahead`, `behind`, `staged`, `unstaged`, `untracked`, `files`: up to 50 `(status, path)` pairs), or `None` before the first poll ends and outside a repository. One background poller shared with the status line refreshes it every `git.refresh` seconds (default 3) and calls `invalidate()` when it changes; the call itself never runs git |
-| `git_refresh()`                  | API 2.4. Asks the poller behind `git()` to look again now: call it after something other than a turn or command changed the repository (a `terminal` command or key, a timer). Cheap, returns at once, does nothing until `git()` started the poller; minimal already does it after every turn and command |
-| `keybindings()`                  | API 2.3. Every bound key as a `KeyInfo` (`key`, `action`, `description`, `source`: `"built-in"` or the extension id), minimal's own actions as `ui.keys` remapped them first: what a help screen lists |
-| `transcript`                     | API 2.4. A `Transcript`: `scroll_to(message_index)`, `mark(message_index, label="")`, `unmark(message_index=None)`, `marks()` and `find(text, *, regex=False)` over the messages as the terminal UI draws them ([below](#screens-and-the-transcript)) |
+| `fork(at_index=None)`            | Continues in a new session that starts as a copy of `messages[:at_index]` (all of them by default); the current session stays saved as it is, the new header names it as `parent`, `session_switch` fires and the terminal UI redraws the transcript. Returns the new id. `ValueError` while a turn is running, for an index outside `0..len(messages)`, or when the cut would leave an assistant `tool_use` without the `tool_result` message after it (cut before the call or after its results) |
+| `truncate(at_index)`             | Drops `messages[at_index:]` from the current session, in place, and rewrites the session file atomically; returns how many messages it dropped. Same `ValueError`s as `fork`; it does not fire `session_switch` (same session, so `fork` first to keep the dropped part). Together they make rewind and undo extensions |
+| `usage`                          | `UsageTotals` of everything this minimal process has spent: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` and `requests`, counting the user's turns, the agents they start and `complete`/`complete_text`. A snapshot. Per process: a new or resumed session does not reset it and `minimal -c` starts again from zero. `usage.by_model` maps `"provider/model"` to a `UsageTotals` of that model alone (they sum to the totals), counting `complete` too; minimal has no prices, so a cost is `sum(price[m].input * t.input_tokens + price[m].output * t.output_tokens + ... for m, t in usage.by_model.items())` with your own table. `/usage` prints it |
+| `progress(text, *, key=None)`    | A one-line progress note (first line, at most 120 characters) shown next to the working indicator while a tool or command runs; `None` (or blank text) clears it, and the terminal UI clears it when the turn or command ends. Call it as often as you like, from any thread. The plain terminal prints each change on stderr when it is a terminal. Every tool call has its own slot (so parallel `read_only` calls and agents do not overwrite each other), cleared when the call ends; `progress(None)` clears the caller's own; the frontend shows the slot set last, then `(+n more)` while `n` others are live. `key` names another slot (a background job's), which stays until `progress(None, key=...)` or the turn or command ends. `TypeError` for a `key` that is not a string |
+| `invalidate()`                   | Asks the UI to redraw panels, views and status segments (their `render` runs again). Cheap, coalesced and safe from any thread: call it from a poller or subscription when its data changed, instead of a panel `interval`. A frontend without panels does nothing |
+| `theme`                          | The terminal UI's current colour theme as a `ThemeInfo`: `name`, `dark` and `colors`, every colour of `THEME_COLORS` plus `background`, `foreground` and `accent` as `#rrggbb` (read-only). Read it again after `theme_change` |
+| `context_window`                 | The current model's context size in tokens, or `None` if unknown: the `context_window` setting, else the provider's own table, else minimal's table of the built-in providers' model families (longest name prefix). `context_tokens / context_window` is a gauge |
+| `git()`                          | The working directory's repository as a cached `GitInfo` (`branch`, `dirty`, `ahead`, `behind`, `staged`, `unstaged`, `untracked`, `files`: up to 50 `(status, path)` pairs), or `None` before the first poll ends and outside a repository. One background poller shared with the status line refreshes it every `git.refresh` seconds (default 3) and calls `invalidate()` when it changes; the call itself never runs git |
+| `git_refresh()`                  | Asks the poller behind `git()` to look again now: call it after something other than a turn or command changed the repository (a `terminal` command or key, a timer). Cheap, returns at once, does nothing until `git()` started the poller; minimal already does it after every turn and command |
+| `keybindings()`                  | Every bound key as a `KeyInfo` (`key`, `action`, `description`, `source`: `"built-in"` or the extension id), minimal's own actions as `ui.keys` remapped them first: what a help screen lists |
+| `transcript`                     | A `Transcript`: `scroll_to(message_index)`, `mark(message_index, label="")`, `unmark(message_index=None)`, `marks()` and `find(text, *, regex=False)` over the messages as the terminal UI draws them ([below](#views-pickers-and-the-transcript)) |
 | `sessions(*, all_projects=False)` | Saved session ids, oldest first: those started in this `cwd`, or every project's with `all_projects=True` |
-| `session_info(session_id=None)`  | API 2.4. A `SessionInfo` (`id`, `title`, `parent`, `cwd`, `preview` of the first user message (200 characters at most), `mtime`, `n_messages`, `created`, `locked`) of a saved session, default the current one, without loading its messages: the header, the first user message and a count of lines are read. The current session is read live (unsaved messages count). A damaged file (no header, lines that are not JSON) gives what could be read; `ValueError` for an invalid or unknown id. `created` is read from the id (`None` if it is not a timestamp); `locked` says some minimal process holds it open |
-| `sessions_info(limit=None, *, all_projects=False)` | API 2.4. `session_info` of the saved sessions, most recently written first, at most `limit`: the files are ordered by modification time and read only until enough matched |
+| `session_info(session_id=None)`  | A `SessionInfo` (`id`, `title`, `parent`, `cwd`, `preview` of the first user message (200 characters at most), `mtime`, `n_messages`, `created`, `locked`) of a saved session, default the current one, without loading its messages: the header, the first user message and a count of lines are read. The current session is read live (unsaved messages count). A damaged file (no header, lines that are not JSON) gives what could be read; `ValueError` for an invalid or unknown id. `created` is read from the id (`None` if it is not a timestamp); `locked` says some minimal process holds it open |
+| `sessions_info(limit=None, *, all_projects=False)` | `session_info` of the saved sessions, most recently written first, at most `limit`: the files are ordered by modification time and read only until enough matched |
 | `read_session(session_id)`       | The messages of a saved session; `ValueError` if there is none                             |
 | `reload()`                       | Reloads every extension from disk; returns the summary                                     |
 | `commands()`                     | Every slash command name (without `/`) and its description: built-in and extension commands, an extension's replacing a built-in of the same name |
-| `run_command(line, *, builtin=False)` | Runs `"/name args"` as if the user typed it; its output is printed and errors are reported, not raised. `builtin=True` runs the built-in even when an extension replaced it, so a replacement can hand over to the original. API 2.4: the user's interrupt (`cancelled`) is cleared only when no turn or other command is running, so a timer thread calling it cannot swallow Esc; to run a command after the turn in progress use `queue_user_message("/name args")` |
-| `settings`                       | API 2.4. Read and write the settings: `get`, `layers`, `update`, `unset` ([Settings access](#settings-access)) |
-| `set_theme(name, *, save=False)` | API 2.4. Switches the terminal UI to a colour theme, as `/theme <name>` does; returns `True` if it did. `theme_change` fires as for any switch. An unknown name, or the plain terminal (no themes), returns `False` silently. `save=True` also stores it as the `theme` setting in `~/.minimal/settings.json` (`ValueError` if that cannot be written; the theme is switched anyway) |
+| `run_command(line, *, builtin=False)` | Runs `"/name args"` as if the user typed it; its output is printed and errors are reported, not raised. `builtin=True` runs the built-in even when an extension replaced it, so a replacement can hand over to the original. The user's interrupt (`cancelled`) is cleared only when no turn or other command is running, so a timer thread calling it cannot swallow Esc; to run a command after the turn in progress use `queue_user_message("/name args")` |
+| `settings`                       | Read and write the settings: `get`, `layers`, `update`, `unset` ([Settings access](#settings-access)) |
+| `set_theme(name, *, save=False)` | Switches the terminal UI to a colour theme, as `/theme <name>` does; returns `True` if it did. `theme_change` fires as for any switch. An unknown name, or the plain terminal (no themes), returns `False` silently. `save=True` also stores it as the `theme` setting in `~/.minimal/settings.json` (`ValueError` if that cannot be written; the theme is switched anyway) |
 | `models()`, `set_model(name)`    | The current provider's models (queried from its API, falling back to its default) and switching to one |
-| `widget(name)`                   | The widget the terminal UI shows for `register_widget(name, ...)`, or `None` (the UI is not up, or it failed to mount) |
-| `notify(text, kind="info")`      | A short notice: a toast in the terminal UI, a line on stderr otherwise. `kind` is `"info"`, `"warning"` or `"error"`. API 2.4: fires the `notify` event first |
-| `show(text, kind="output")`      | API 2.4. Adds `text` to the transcript as a block that stays, `kind` being `"output"` (drawn like command output) or `"error"` (like an error block); `ValueError` for another kind or a non-str, blank text is ignored. Unlike `notify` (a toast) and `print` (lost when a `terminal` command or key resumes the interface) it persists, and while the interface is suspended for a `terminal` command or key it is held and drawn once the interface is back, in order. Safe from any thread. The plain terminal prints it (`error` on stderr) |
-| `focus_widget(name, *, hold=False)` | API 2.4. Gives the keyboard focus to the widget of `register_widget(name, ...)`, or to its first focusable part, and returns whether it took it (`False`: not shown, nothing in it can take focus, a dialog is open, or no terminal UI). Safe from any thread. After each turn or command the UI moves the focus back to the prompt; with `hold=True` it does not, for a widget that wants the keyboard (an embedded terminal, a file browser). The hold ends by itself when the widget is removed (reload, the user hid it), when the focus leaves it (the user clicked elsewhere), when `escape` reaches the app (a widget that handles `escape` itself keeps the focus; the app then only takes the focus back, a second `escape` interrupts), and on `focus_composer()` |
-| `focus_composer()`               | API 2.4. Gives the focus to the prompt box and ends a `hold`. Safe from any thread |
-| `ui.set_terminal_title(text)`    | API 2.6. Sets the terminal window's title and returns whether it was written (`False`: no terminal). `text` becomes one printable line: other characters become spaces, whitespace runs collapse and anything over 200 characters is cut to 199 and `…`. The first call saves the user's title and minimal gives it back on exit; `None` gives it back at once. Safe from any thread |
+| `notify(text, kind="info")`      | A short notice: a toast in the terminal UI, a line on stderr otherwise. `kind` is `"info"`, `"warning"` or `"error"`. Fires the `notify` event first |
+| `show(text, kind="output")`      | Adds `text` to the transcript as a block that stays, `kind` being `"output"` (drawn like command output) or `"error"` (like an error block); `ValueError` for another kind or a non-str, blank text is ignored. Unlike `notify` (a toast) and `print` (lost when a `terminal` command or key resumes the interface) it persists, and while the interface is suspended for a `terminal` command or key it is held and drawn once the interface is back, in order. Safe from any thread. The plain terminal prints it (`error` on stderr) |
+| `ui.set_terminal_title(text)`    | Sets the terminal window's title and returns whether it was written (`False`: no terminal). `text` becomes one printable line: other characters become spaces, whitespace runs collapse and anything over 200 characters is cut to 199 and `…`. The first call saves the user's title and minimal gives it back on exit; `None` gives it back at once. Safe from any thread |
 | `use_provider(name, model=None)` | Switches provider (and model, default its default) from the next request on, keeping the conversation; `ValueError` if unknown or without credentials |
 | `queue_user_message(text)`       | Sends `text` as the user's next message once the turn or command in progress ends (at once if nothing is running); `/…` runs a command. It does not steer the turn in progress (a message the user types then does) |
 
-`ctx.ui` asks through whatever is showing minimal (the terminal UI or the plain terminal). Every method that waits takes the keyword `timeout` (API 2.4): a number of seconds > 0 after which the dialog closes and the method returns what a cancel returns, so a tool or timer never hangs on a user who walked away. `None` (the default) waits for ever and anything else is a `ValueError`. The plain terminal honours it only when stdin is a terminal.
+`ctx.ui` asks through whatever is showing minimal (the terminal UI or the plain terminal). Every method that waits takes the keyword `timeout`: a number of seconds > 0 after which the dialog closes and the method returns what a cancel returns, so a tool or timer never hangs on a user who walked away. `None` (the default) waits for ever and anything else is a `ValueError`. The plain terminal honours it only when stdin is a terminal.
 
 | Method                         | Returns                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------ |
@@ -277,11 +274,11 @@ Tools, commands, event payloads, widgets and status segments receive a `Context`
 | `choose(title, options, *, timeout=None)` | The value of one `(value, label)` option, or `None` if cancelled or timed out |
 | `choose_many(title, options, *, timeout=None)` | The ticked values of `(value, label, checked)` options in order, or `None` |
 | `ask_text(title, *, timeout=None)` | One line of text, stripped, or `None` if empty, cancelled or timed out      |
-| `pick(title, items, *, preview=None, on_highlight=None, filter=True, timeout=None)` | API 2.4. The value of the item picked from a list filtered as the user types, or `None` ([details](#screens-and-the-transcript)) |
-| `overlay(content, title="", *, timeout=None)` | API 2.4. Read-only scrollable text until the user presses Esc; returns `None` |
-| `screen(factory, *, timeout=None)` | API 2.4. Your own modal Textual screen; returns what it is dismissed with |
-| `get_draft()`                  | API 2.4. The text in the prompt box that the user has not sent (`""` if empty, or without a terminal UI). Safe from any thread |
-| `set_draft(text, *, append=False)` | API 2.4. Puts `text` in the prompt box, replacing the draft or, with `append=True`, after it; the cursor goes to the end. Nothing is sent, no completion popup opens, the user can undo it, and a walk through the prompt history ends (the arrows no longer replace the draft). Ignored without a terminal UI. Safe from any thread, and from a `terminal` command or key, where it is applied at once. `ValueError` if `text` is not a str |
+| `pick(title, items, *, preview=None, on_highlight=None, filter=True, timeout=None)` | The value of the item picked from a list filtered as the user types, or `None` ([details](#views-pickers-and-the-transcript)) |
+| `overlay(content, title="", *, timeout=None)` | Read-only scrollable text until the user presses Esc; returns `None` |
+| `view(render, title="", *, interval=0)` | What `render(ctx)` returns, as for a panel, in the whole screen until the user presses Esc; returns what a component of your `ui.tsx` closed it with, or `None` ([details](#views-pickers-and-the-transcript)). It has no `timeout` |
+| `get_draft()`                  | The text in the prompt box that the user has not sent (`""` if empty, or without a terminal UI). Safe from any thread |
+| `set_draft(text, *, append=False)` | Puts `text` in the prompt box, replacing the draft or, with `append=True`, after it; the cursor goes to the end. Nothing is sent, no completion popup opens, the user can undo it, and a walk through the prompt history ends (the arrows no longer replace the draft). Ignored without a terminal UI. Safe from any thread, and from a `terminal` command or key, where it is applied at once. `ValueError` if `text` is not a str |
 
 ```python
 @minimal.command(description="summarise this session into a new one")
@@ -294,7 +291,7 @@ def fold(args, ctx):
 
 ## Using `ctx` outside a call
 
-Tools, commands, events and widgets are handed a `ctx`. Code that runs on its own (a `loop` or `watch` timer thread, an OS-theme poller, a subscription) has none, so (API 2.4) `minimal.ctx` is the same live `Context` commands get (`agent_id` `"main"`), from the moment `register` returns:
+Tools, commands, events and panels are handed a `ctx`. Code that runs on its own (a `loop` or `watch` timer thread, an OS-theme poller, a subscription) has none, so `minimal.ctx` is the same live `Context` commands get (`agent_id` `"main"`), from the moment `register` returns:
 
 ```python
 def register(minimal):
@@ -310,11 +307,11 @@ def register(minimal):
     minimal.on_dispose(stop.set)
 ```
 
-`minimal.ctx` is `None` while `register` runs (a thread started there must read it when it fires), and always under `minimal ext check` and in any registry no app owns. After a `/reload` the new `Extension` gets it too; the old one's `on_dispose` functions ran first, so stop your threads there. From a thread outside a turn, prefer `ctx.queue_user_message(text)` (it waits for the turn in progress) to `ctx.run_command(line)`, which runs now but, since API 2.4, never clears the user's interrupt flag while a turn or another command runs. `ctx.settings.update` reloads live too.
+`minimal.ctx` is `None` while `register` runs (a thread started there must read it when it fires), and always under `minimal ext check` and in any registry no app owns. After a `/reload` the new `Extension` gets it too; the old one's `on_dispose` functions ran first, so stop your threads there. From a thread outside a turn, prefer `ctx.queue_user_message(text)` (it waits for the turn in progress) to `ctx.run_command(line)`, which runs now but never clears the user's interrupt flag while a turn or another command runs. `ctx.settings.update` reloads live too.
 
 ## Settings access
 
-`ctx.settings` (API 2.4) reads and writes minimal's own settings ([settings](settings.md)) with dotted keys (`ui.sidebar`, `reasoning_effort`, `permissions.allow`, `extensions.settings.tui_tools.tools`): for profiles, layouts, glyph sets and the like.
+`ctx.settings` reads and writes minimal's own settings ([settings](settings.md)) with dotted keys (`ui.sidebar`, `reasoning_effort`, `permissions.allow`, `extensions.settings.tui_tools.tools`): for profiles, layouts, glyph sets and the like.
 
 | Method | What it does |
 | ------ | ------------ |
@@ -323,7 +320,7 @@ def register(minimal):
 | `update(changes, *, scope="global", apply=True)` | Writes dotted keys (`None` deletes) to `~/.minimal/settings.json` (`"global"`), the project's `.minimal/settings.json` (`"project"`) or its `settings.local.json` (`"local"`), atomically through `config.write_private` (a project file is replaced atomically too, mode 0600), then reloads **once** so the change takes effect (the terminal UI re-lays itself out). All changes are validated first and nothing is written if one fails. `apply=False` skips the reload so you can batch writes and call `ctx.reload()` yourself. A key may be a tuple of names for one that contains a dot |
 | `unset(key, *, scope="global", apply=True)` | `update({key: None}, ...)`: the lower layers' value, or the default, applies again |
 
-`update` refuses, with a `ValueError` saying what to do: an unknown key or scope; a value that is not what `docs/settings.md` says (and, for `extensions.settings.<id>.<name>` of a loaded extension, one its `declare_settings` schema rejects); the global-only keys (`marketplaces`, `prompt.base`, `ui.css`) at `project` or `local` scope; the trust-gated keys (`permissions.allow`, `extensions.disabled`, `extensions.settings`) at `project` or `local` scope while the project's settings are not trusted (`/trust`). Writing a trust-gated key to a trusted project changes what `/trust` reviewed, so after the reload minimal leaves the project's trust-gated settings and extensions unapplied until the user runs `/trust` again (the usual notice says so). A settings file that is not valid JSON is left untouched and reported. `/ui` and `/ext settings` use the same `update`.
+`update` refuses, with a `ValueError` saying what to do: an unknown key or scope; a value that is not what `docs/settings.md` says (and, for `extensions.settings.<id>.<name>` of a loaded extension, one its `declare_settings` schema rejects); the global-only keys (`marketplaces`, `prompt.base`) at `project` or `local` scope; the trust-gated keys (`permissions.allow`, `extensions.disabled`, `extensions.settings`) at `project` or `local` scope while the project's settings are not trusted (`/trust`). Writing a trust-gated key to a trusted project changes what `/trust` reviewed, so after the reload minimal leaves the project's trust-gated settings and extensions unapplied until the user runs `/trust` again (the usual notice says so). A settings file that is not valid JSON is left untouched and reported. `/ui` and `/ext settings` use the same `update`.
 
 ```python
 @minimal.command(description="focus layout")
@@ -332,41 +329,44 @@ def focus(args, ctx):
     print(ctx.settings.layers("ui.sidebar"))      # {'global': 'hidden'}
 ```
 
-## Screens and the transcript
+## Views, pickers and the transcript
 
-API 2.4. These need the terminal UI (the plain terminal prints or falls back as noted).
+These need the terminal UI (the plain terminal prints or falls back as noted).
 
-**`ctx.ui.pick(title, items, *, preview=None, on_highlight=None, filter=True, timeout=None)`** is the building block for "choose among many": a themed, keyboard-driven list the user filters by typing (type, ↑/↓ or PageUp/PageDown, Enter picks, Esc cancels).
+**`ctx.ui.view(render, title="", *, interval=0)`** fills the screen with what `render(ctx)` returns, which is what a [panel](#panels) may return, until the user presses Esc:
 
-- `items` are `(value, label)` or `(value, label, detail)` tuples of strings; `value` is what comes back and must be unique (`ValueError` otherwise). `label` is listed and `detail` follows it dimmed; the filter matches both, fuzzily and without regard to case (`fb` finds `foo_bar`; several words must all match; better matches come first, an empty filter keeps your order). At most 300 rows are listed at once; typing narrows a longer list. With no items nothing is shown and it returns `None`.
-- `on_highlight(value)` runs **on the UI thread** every time the highlighted row changes, the row first highlighted when the list opens included (once per change: typing that leaves the same row on top does not repeat it). Use it to preview, for instance to apply a colour theme while the cursor is on it and restore the old one when the pick returns `None`. An exception is reported once and does not close the list.
-- `preview(value)` returns plain text for a side pane that follows the highlight (UI thread: keep it fast; an exception shows in the pane).
+```python
+from minimal.api import ui
+
+@minimal.command(description="the files changed in this repository")
+def changes(args, ctx):
+    def render(ctx):
+        git = ctx.git()
+        if git is None or not git.files:
+            return "Nothing changed."
+        return ui.column(
+            ui.table([["file", "status"], *([path, (status, "$git_dirty")] for status, path in git.files)], header=True),
+            ui.button("Refresh", lambda ctx: ctx.git_refresh()),
+        )
+
+    ctx.ui.view(render, "changes")
+```
+
+- It is drawn again like a panel: after a click or event of one of its components, on `ctx.invalidate()` and every `interval` seconds.
+- Longer content scrolls with the arrows, PageUp/PageDown and the mouse. A component of your [`ui.tsx`](#drawing-with-react-uitsx) returned on its own gets the whole screen instead, its `height` and the keyboard (`useKeys`).
+- It returns what such a component gave its `close(value)`; `None` if the user closed it.
+- It waits, so call it from a command, a tool, a key or an event handler. From a component's function use `ctx.queue_user_message("/changes")`: those functions run one at a time, so a view opened by one would never hear from its own components.
+- `RuntimeError` when there is no interface (`minimal -p`, a `terminal=True` command or key).
+
+**`ctx.ui.pick(title, items, *, preview=None, on_highlight=None, filter=True, timeout=None)`** is the building block for "choose among many": a list the user filters by typing (type, ↑/↓ or PageUp/PageDown, Enter picks, Esc cancels).
+
+- `items` are `(value, label)` or `(value, label, detail)` tuples of strings; `value` is what comes back and must be unique (`ValueError` otherwise). `label` is listed and `detail` follows it dimmed; the filter matches both, without regard to case and with letters left out (`fb` finds `foo_bar`; several words must all match; better matches come first, an empty filter keeps your order). With no items nothing is shown and it returns `None`.
+- `on_highlight(value)` runs every time the highlighted row changes, the row first highlighted when the list opens included. Use it to preview, for instance to apply a colour theme while the cursor is on it and restore the old one when the pick returns `None`. An exception is reported once and does not close the list.
+- `preview(value)` returns plain text for a side pane that follows the highlight (from 80 columns on; an exception shows in the pane). Both run on the thread that draws the panels: keep them fast.
 - `filter=False` shows no filter box (only the list moves).
 - Returns the value, or `None` if the user pressed Esc, the `timeout` passed, minimal quit, or `items` was empty. The plain terminal shows `choose`'s numbered list instead (no filter, preview or highlight callback).
 
-**`ctx.ui.overlay(content, title="", *, timeout=None)`** shows read-only text in a box over the transcript: ↑/↓, PageUp/PageDown, Home/End, `j`/`k` scroll; Esc or `q` closes it. `content` is a string, or styled lines as `register_panel` returns them (`[[("added ", "$diff-added"), ("name", "bold $accent")], "plain line"]`: `$name` styles follow the theme; `ValueError` for an unknown style), or a Textual `Content`. Use it for help, key lists and diffs. The plain terminal prints the text.
-
-**`ctx.ui.screen(factory, *, timeout=None)`** shows a modal Textual screen of your own and returns the value it is dismissed with:
-
-```python
-from textual.screen import ModalScreen
-from textual.widgets import Button
-
-class Confirm(ModalScreen):
-    def __init__(self, dismiss):
-        super().__init__()
-        self.done = dismiss
-
-    def compose(self):
-        yield Button("Apply", id="ok")
-
-    def on_button_pressed(self, event):
-        self.done("applied")              # or self.dismiss("applied")
-
-result = ctx.ui.screen(lambda dismiss: Confirm(dismiss))   # "applied", or None
-```
-
-`factory(dismiss)` is called on the UI thread and returns a `ModalScreen`. `dismiss(value=None)` closes it from the screen's handlers or from any thread, as `screen.dismiss(value)` does; it does nothing once the screen is closed or while another screen covers it. The result is `None` if the screen closes without a value, minimal quits, or the `timeout` passes (it is closed then, once it is the top screen). Call it from a tool, command or handler that runs in a worker thread, never from the UI thread itself (widget callbacks and `terminal=True` commands cannot wait for a screen they must draw): there it raises `RuntimeError`, as it does in the plain terminal. What `factory` raises reaches the caller. Style it with the theme's CSS variables (`$surface`, `$panel`, `$accent`, `$modal-overlay`, …).
+**`ctx.ui.overlay(content, title="", *, timeout=None)`** shows read-only text in the place of the prompt: ↑/↓, PageUp/PageDown, Home/End, `j`/`k` scroll; Esc, Enter or `q` closes it. `content` is a string, or styled lines as a panel returns them (`[[("added ", "$diff_added"), ("name", "bold $accent")], "plain line"]`; `ValueError` for an unknown style). Use it for help and key lists. The plain terminal prints the text.
 
 **`ctx.transcript`** (`minimal.api.Transcript`) works on the messages as the terminal UI draws them, named by their index in `ctx.messages` (safe from any thread):
 
@@ -374,7 +374,7 @@ result = ctx.ui.screen(lambda dismiss: Confirm(dismiss))   # "applied", or None
 | --- | --- |
 | `find(text, *, regex=False)` | The indexes of the messages containing `text` (case-insensitive; with `regex=True` a regular expression for `re.search`, case-sensitive unless it says `(?i)`). It searches the text of messages, a tool call's name and input as JSON and a tool result's text, not thinking. Works in the plain terminal too. `ValueError` for empty text or a bad pattern |
 | `scroll_to(message_index)` | Scrolls the transcript so that the block showing that message is at the top, and stops following the bottom until the user scrolls down. `True` if it has a block; `False` for an index out of range, a message older than the 200 the UI redraws, or one that shows nothing (and in the plain terminal). A message of tool calls or tool results maps to its first tool call's block |
-| `mark(message_index, label="")` | Marks the message: its block gets the CSS class `-marked` (stable; the default style is a thick `$accent` left border, restyle it with `register_css`) and `label` as its tooltip; marking again replaces the label. `ValueError` for an index outside the messages. A mark on a message the UI does not draw is kept but shows nothing |
+| `mark(message_index, label="")` | Marks the message: its block gets a thick line at the left in the theme's `accent` colour, with `label` above it; marking again replaces the label. `ValueError` for an index outside the messages. A mark on a message the UI does not draw is kept but shows nothing |
 | `unmark(message_index=None)` | Removes that message's mark (no error if it has none), or every mark with `None` |
 | `marks()` | `[(index, label), ...]` by index |
 
@@ -398,7 +398,7 @@ A mode restricts which tools the model may use and may add a note to the system 
 - `tools`: an allow-list of tool names (`None`: every tool). `exclude_tools`: names the mode blocks. `read_only`: also block every tool registered with `confirm=True` (the built-in `write`, `edit`, `bash`, `reload_extensions`: tools that always ask), unless `tools` lists it; a tool with a `confirm(input, ctx)` function does not count (`read`, `grep` and `glob` use one to ask only outside the workspace). Names need not be registered tools.
 - `system_note`: appended to the system prompt while the mode is current.
 
-There is **no mode** by default (`ctx.mode` is `None`) and every tool is available. `ctx.set_mode(name)` makes a mode current (`None` leaves it; `ValueError` for an unknown name), `ctx.cycle_mode()` goes to the next one and returns it, in this order: no mode, each mode in registration order, no mode again (nothing happens when no mode is registered), and `ctx.modes()` is `{name: description}`. `mode_change` (`old`, `new`) fires on every change. The user switches with `/mode` (lists the modes; `/mode <name>` switches, `/mode off` leaves) and, in the terminal UI, with `Shift+Tab` when a mode is registered; the status line shows `mode <name>` only while one is set. The terminal UI's `Shift+Tab` is the one key it binds for this: it keeps moving the focus when no mode is registered, in a dialog and while a turn runs (`Tab` still moves the focus between the prompt and the transcript; both keys do that otherwise, so one of them had to give).
+There is **no mode** by default (`ctx.mode` is `None`) and every tool is available. `ctx.set_mode(name)` makes a mode current (`None` leaves it; `ValueError` for an unknown name), `ctx.cycle_mode()` goes to the next one and returns it, in this order: no mode, each mode in registration order, no mode again (nothing happens when no mode is registered), and `ctx.modes()` is `{name: description}`. `mode_change` (`old`, `new`) fires on every change. The user switches with `/mode` (lists the modes; `/mode <name>` switches, `/mode off` leaves) and, in the terminal UI, with `Shift+Tab` when a mode is registered; the status line shows `mode <name>` only while one is set. `Shift+Tab` does nothing when no mode is registered, in a dialog and while something runs.
 
 The restriction is enforced where tools run, not only in the prompt:
 
@@ -415,7 +415,7 @@ Every loop that talks to the model is an **agent**. The user's turn is `"main"` 
 - **Events.** `tool_call`, `tool_result`, `turn_end`, `before_request`, `after_response` and `provider_error` carry `agent_id` and `parent_id` (`nested` stays); `agent_start` (`agent_id`, `parent_id`, `name`, `prompt`) and `agent_end` (`agent_id`, `parent_id`, `name`, `status`, `text`, `usage`, `error`) bracket each loop. For a tool that runs an agent: `tool_call`, `agent_start`, the agent's own events, `agent_end`, `tool_result`. The user's turn fires `agent_start` after `turn_start` and `agent_end` after `turn_end`, also when it fails or is interrupted.
 - **`ctx`.** The `ctx` a nested agent's tools, hooks and `before_request`-style handlers get is the app's `Context` with that agent's `agent_id`, `parent_id` and `cancelled` flag. Anything such a tool starts with it (even from a thread of its own) is attributed to that agent. Everything else (`messages`, `model`, `tools`) is the app's, so `ctx.messages` is the session's, not the agent's: the agent's own transcript is `AgentResult.messages`, and `turn_end`'s `messages`.
 - **`ctx.agents()`** (and the terminal UI's `Host.agents()`) returns a snapshot list of `AgentInfo`, oldest first: `id`, `parent_id`, `name`, `status` (`running`, `done`, `interrupted`, `error`, `max_turns`), `model`, `provider`, `prompt`, `started` and `finished` (Unix seconds; `finished` is `None` while running), `tool_calls`, `usage` (a `Usage` summed over its replies) and `error`. `"main"` is listed once its first turn started, with the status of its latest turn and the usage and tool calls of the whole session; finished agents stay for the session.
-- **Frontends.** The `call` that `Frontend.tool_call(call)` and `tool_result(call, result)` receive (and the `call` and `result` of the widgets' `refresh_live` events and renderers) have the extra keys `agent_id` and `parent_id`, so a frontend that ignores them keeps working; the history's blocks do not. `Frontend.text` is the user's turn's: nested agents do not stream text, an extension reads theirs from `agent_end` (or `after_response`).
+- **Frontends.** The `call` that `Frontend.tool_call(call)` and `tool_result(call, result)` receive (and the `call` and `result` of a panel's `live` events and of renderers) have the extra keys `agent_id` and `parent_id`, so a frontend that ignores them keeps working; the history's blocks do not. `Frontend.text` is the user's turn's: nested agents do not stream text, an extension reads theirs from `agent_end` (or `after_response`).
 
 ```python
 result = ctx.run_agent_result(
@@ -441,9 +441,9 @@ return f"agent {result.agent_id} {result.status}: {result.error or 'stopped'}"
 | `model`        | A model name for this agent; with `provider` omitted, the current provider's                                      |
 | `provider`     | The name of a provider for this agent only (`ValueError` if unknown or without credentials); its default model unless `model` is given. The app's provider and model do not change, and a `provider_error` handler that switches provider switches only this agent |
 | `max_turns`    | Most model requests it may make (default `ctx.max_turns`, 50 unless `agent.max_turns` says otherwise)                                                                      |
-| `cwd`          | API 2.4. A folder (relative to the calling `ctx.cwd`; `ValueError` unless it exists) the agent works in. Its `ctx.cwd` follows it, so the built-in tools, `bash` and the "outside the workspace" confirmation of `read`/`grep`/`glob` use it, as do the working directory and project instructions (`AGENTS.md`) of its default system prompt and its permission rules; the agents it starts inherit it. The caller and every other agent keep theirs, and any number of agents may run at once in different folders (a worktree each) |
-| `reasoning_effort` | API 2.4. `"low"`, `"medium"` or `"high"` for this agent's requests only (and the agents it starts); `ValueError` for another value; `None`: the current effort. Use it instead of a `before_request` handler that changes `options` for one agent |
-| `mentions`     | API 2.4. `True` expands `@path` mentions in `prompt` as the terminal UI does for the user's messages: the content of each mentioned text file inside the agent's `cwd` is attached to its first message. Default `False` (the prompt is sent as it is) |
+| `cwd`          | A folder (relative to the calling `ctx.cwd`; `ValueError` unless it exists) the agent works in. Its `ctx.cwd` follows it, so the built-in tools, `bash` and the "outside the workspace" confirmation of `read`/`grep`/`glob` use it, as do the working directory and project instructions (`AGENTS.md`) of its default system prompt and its permission rules; the agents it starts inherit it. The caller and every other agent keep theirs, and any number of agents may run at once in different folders (a worktree each) |
+| `reasoning_effort` | `"low"`, `"medium"` or `"high"` for this agent's requests only (and the agents it starts); `ValueError` for another value; `None`: the current effort. Use it instead of a `before_request` handler that changes `options` for one agent |
+| `mentions`     | `True` expands `@path` mentions in `prompt` as the terminal UI does for the user's messages: the content of each mentioned text file inside the agent's `cwd` is attached to its first message. Default `False` (the prompt is sent as it is) |
 
 An agent uses the current mode ([Modes](#modes)): the mode's restriction and note apply, and `tools` can only narrow them.
 
@@ -478,83 +478,196 @@ minimal.remove_prompt_section("extending")                                      
 ## Panels
 
 ```python
-def render(ctx):
+@minimal.panel(area="sidebar", title="session")
+def session(ctx):
     if not ctx.messages:
         return None  # hidden
-    return [[("session ", "muted"), (ctx.model, "bold accent")], f"{len(ctx.messages)} messages"]
-
-minimal.register_panel("session", render, area="sidebar")
+    return [[("model ", "muted"), (ctx.model, "bold accent")], f"{len(ctx.messages)} messages"]
 ```
 
-`register_panel(name, render, area="sidebar", live=None, interval=0, *, order=0)` adds styled text to the terminal UI without Textual code, in `area` (`WIDGET_AREAS`; see [Placement](#placement-and-the-users-layout) for the areas and `order`). `render(ctx)` returns `None` to hide the panel, a string (one line per `\n`) or a list of lines; a line is a string, a `(text, style)` tuple or a list of those pieces. A style is space-separated names from `STYLES`: colours `foreground`, `accent`, `secondary`, `success`, `warning`, `error`, `muted`, `dim`, `diff_added`, `diff_removed` and the modifiers `bold`, `italic`, `underline`, `reverse` (`"bold muted"`); `""` is the default; any other name is an error. `render` runs on the UI thread after mount, after every turn, command and reload, after each `live` event and every `interval` seconds (`> 0`), so keep it cheap and never block: start a thread for slow work and return what it last found. `live(ctx, event)` receives `{"kind": "start", "turn": bool}`, `{"kind": "tool_call", "call": dict}`, `{"kind": "tool_result", "call": dict, "result": dict}` and `{"kind": "end"}` (after every turn or command and after every mount). A panel that raises is hidden and reported once.
+`@minimal.panel(name=None, *, area="sidebar", live=None, interval=0, order=0, title=None, collapsible=False)` adds a panel to the terminal UI; the name defaults to the function's. `register_panel(name, render, area="sidebar", live=None, interval=0, *, order=0, title=None, collapsible=False)` is the same without a decorator. For the areas and `order`, see [Placement](#placement-and-the-users-layout).
 
-API 2.3 adds to the style names: `$name` is a theme colour (`$code`, `$model`, `$git_dirty`, …) or a CSS variable of the UI (`$border-muted`, `$accent`; `CSS_VARIABLES`), and `#rrggbb` is a literal colour; both combine with the modifiers (`"bold $code"`, `"#ff8800 underline"`) and a `$name` follows `/theme`. And `register_panel(..., title="…", collapsible=True)` draws a heading line (muted, bold) above the lines; with `collapsible` a click on it, or Enter when it is focused, collapses the panel to the heading. The user can change the heading and the state with `ui.widgets.<name>.title` and `.collapsed` or `/ui title|collapse|expand <name>`.
+**`render(ctx)`** returns one of:
 
-## Widgets
+- `None`: the panel is hidden;
+- a string (one line per `\n`), a `(text, style)` pair, or a list of lines, each a string, a `(text, style)` pair or a list of those pieces;
+- a [component](#components), or one [your `ui.tsx` exports](#drawing-with-react-uitsx).
+
+**A style** is space-separated names: the colours `foreground`, `accent`, `secondary`, `success`, `warning`, `error`, `muted`, `dim`, `diff_added`, `diff_removed` and the modifiers `bold`, `italic`, `underline`, `reverse` (`STYLES`); `$name` for any colour of the theme (`$code`, `$model`, `$git_dirty`, …: `THEME_COLORS`); `#rrggbb` for a fixed colour. `"bold $code"` and `"#ff8800 underline"` combine them, `""` is the default, and any other name is an error. All but `#rrggbb` follow `/theme`.
+
+**When it is drawn.** After every turn, command and reload, after each `live` event, after a function of one of its components ran, on `ctx.invalidate()` and every `interval` seconds (`> 0`). `live(ctx, event)` receives `{"kind": "start", "turn": bool}` when a turn or command starts, `{"kind": "tool_call", "call": dict}`, `{"kind": "tool_result", "call": dict, "result": dict}` (the result is not in `ctx.messages` until every call of that reply has finished) and `{"kind": "end"}` (after every turn or command and after every reload).
+
+**Keep it fast.** `render` and `live` of every panel run on one thread, one after the other: never block there or ask the user something. Start a thread for slow work, return what it last found and call `ctx.invalidate()` when there is more. A panel that raises is hidden until the next reload and reported once.
+
+**The heading.** `title` draws a frame with that title around the panel; with `collapsible=True` a click on it folds the panel. The user can change both with `ui.widgets.<name>.title` and `.collapsed` or `/ui title|collapse|expand <name>`.
+
+### Components
+
+`from minimal.api import ui` has what a panel can show besides lines of text:
+
+| Component | Draws |
+| --- | --- |
+| `column(*children)`, `row(*children)` | Components or styled text one below the other, or side by side sharing the width. A `None` among them is left out |
+| `text(value)` | Styled text, as a panel may return it |
+| `progress(value, total=1.0, label="", style="accent")` | A bar filled to `value` of `total`, the label after it |
+| `chart(values, label="", style="accent")` | Bars one character wide in one line, the newest at the right; what does not fit is cut at the left |
+| `table(rows, header=False)` | Aligned columns; a cell is styled text of one line. The first column is cut if there is no room. With `header` the first row is a heading |
+| `button(label, on_click, *, key="")` | A button; a click calls `on_click(ctx)` |
+| `grid(cells, columns, on_click=None, *, key="grid")` | Short cells in rows of `columns`; a click on one calls `on_click(ctx, index)` |
+| `markdown(source)` | Markdown, as the model's replies |
+| `code(source, path="", start=1)` | Source code highlighted for the file `path`, its lines numbered from `start`; 500 lines at most |
+| `diff(unified, path="")` | A unified diff (`git diff` of one file), highlighted for `path`; 500 lines at most |
 
 ```python
-from textual.widgets import Static
+"""Runs the tests from a panel."""
 
-class SessionPanel(Static):
-    DEFAULT_CSS = "SessionPanel { padding: 0 1; }"
+import time
 
-    def refresh_state(self, ctx):
-        self.update(f"{len(ctx.messages)} messages · {ctx.model}")
+from minimal.api import ui
 
-minimal.register_widget("session", lambda ctx: SessionPanel(), area="sidebar")
+__version__ = "1.0"
+__api__ = "3"
+
+
+def register(minimal):
+    runs = []  # seconds each run took
+
+    def run(ctx):
+        started = time.monotonic()
+        result = ctx.run_process(["python3", "-m", "unittest"], timeout=600)
+        runs.append(time.monotonic() - started)
+        if result.returncode == 0:
+            ctx.notify("tests passed")
+        else:
+            ctx.show(result.stderr, "error")
+
+    @minimal.panel(title="tests")
+    def tests(ctx):
+        return ui.column(
+            ui.chart(runs, f"{runs[-1]:.1f} s") if runs else ("not run yet", "muted"),
+            ui.button("Run the tests", run),
+        )
 ```
 
-`register_widget(name, create, area, *, order=0)` places the widget built by `create(ctx)` in `area`, one of `WIDGET_AREAS`: `"top"`, `"bottom"`, `"sidebar"`, `"left"` or `"footer"` ([Placement](#placement-and-the-users-layout)). A widget is any [Textual](https://textual.textualize.io/) widget, styled with its own `DEFAULT_CSS`. Besides Textual's standard variables (`$primary`, `$surface`, …), the CSS can use the theme's own: `$muted`, `$dim`, `$border-muted`, `$user-message-bg`, `$tool-success-bg`, … (see `src/minimal/ui/tui/theme.py`). If it has a `refresh_state(ctx)` method, the UI calls it after mount, after every turn and command, and after every reload. If it has a `refresh_live(ctx, event)` method, the UI calls it while a turn runs: when a turn or command starts (`{"kind": "start", "turn": bool}`), after each tool call is shown (`{"kind": "tool_call", "call": …}`) and after each result (`{"kind": "tool_result", "call": …, "result": …}`; the result is not in `ctx.messages` until every call of that reply has finished). The `top` and `bottom` areas size to their content: give the widget a height and don't `dock` it.
+`on_click` runs on a thread of its own, also while a turn runs, so it may block, print and ask the user; then the panel is drawn again. The functions of all components run one at a time, in the order of the clicks. An error it raises is shown as `[extension] panel <name>: <message>`. Give two buttons with the same label in one panel a different `key` each, an id rather than a position, so that a click on one never reaches the other after a redraw.
 
-To only show text, use a [panel](#panels): it needs no Textual code.
+## Drawing with React: `ui.tsx`
 
-`register_widget(..., title="…", collapsible=True)` (API 2.3) puts a heading line above the widget; with `collapsible`, a click on the heading (or Enter when it is focused) hides the widget and leaves the heading. The user's `ui.widgets.<name>.title` replaces the heading (`""` removes it) and `ui.widgets.<name>.collapsed` starts it collapsed; `/ui title <name> [text]`, `/ui collapse <name>` and `/ui expand <name>` set them.
+When the components above are not enough, an extension that is a folder can export React components from a `ui.tsx` next to its `__init__.py`. Python keeps the data and takes the decisions; `ui.tsx` only draws and says what the user did. This is a complete one, a checklist in a panel and in the whole screen:
+
+`checklist/__init__.py`:
+
+```python
+"""A checklist in the sidebar: /checklist <text> adds to it, /checklist opens it."""
+
+__version__ = "1.0"
+__api__ = "3"
+
+
+def register(minimal):
+    items = [{"text": "run the tests", "done": False}, {"text": "update the changelog", "done": False}]
+
+    def toggle(ctx, index):
+        items[index]["done"] = not items[index]["done"]
+
+    def draw(ctx):
+        return minimal.component("Checklist", {"items": items}, toggle)
+
+    minimal.register_panel("checklist", draw, title="checklist")
+
+    @minimal.command(description="open the checklist, or add to it: /checklist [text]")
+    def checklist(args, ctx):
+        if args:
+            items.append({"text": args, "done": False})
+        else:
+            ctx.ui.view(draw, "checklist")
+```
+
+`checklist/ui.tsx`:
+
+```tsx
+import { type Drawn, isKey, useColors, useKeys } from "minimal/ui"
+import { useState } from "react"
+
+type Props = { items: { text: string; done: boolean }[] }
+
+export function Checklist({ items, send, close, height }: Drawn<Props>) {
+  const color = useColors()
+  const [at, setAt] = useState(0)
+  useKeys((key) => {
+    if (isKey(key, "up")) setAt(Math.max(0, at - 1))
+    else if (isKey(key, "down")) setAt(Math.min(items.length - 1, at + 1))
+    else if (isKey(key, "space")) send(at)
+    else if (isKey(key, "q")) close()
+    else return false
+    return true
+  })
+  const inView = height !== undefined
+  return (
+    <box>
+      {items.map((item, i) => (
+        <text key={i} fg={color(item.done ? "dim" : "foreground")} onMouseDown={() => send(i)}>
+          <span fg={color("accent")}>{inView && i === at ? "▸ " : "  "}</span>
+          {item.done ? "☑" : "☐"} {item.text}
+        </text>
+      ))}
+      {inView ? <text fg={color("muted")}>space ticks · q closes</text> : null}
+    </box>
+  )
+}
+```
+
+**`minimal.component(name, props=None, on_event=None, *, key="")`** is the component `ui.tsx` exports as `name`. Return it from a panel, a view or a renderer, alone or among the components of `minimal.api.ui`. `props` are JSON values, `ValueError` otherwise. `on_event(ctx, value)` runs as a button's function does, and the component is drawn again with new props afterwards. Two components of the same name in one panel need a different `key` each.
+
+**Props every component gets** besides yours (`Drawn<Props>` is the type of both):
+
+| Prop | What it is |
+| --- | --- |
+| `send(value)` | Calls `on_event(ctx, value)` in Python; `value` is a JSON value. Without one, or with `null`, it calls `on_event(ctx)` |
+| `close(value)` | In a view, closes it: `ctx.ui.view` returns `value`. In a panel it does nothing |
+| `width` | The columns there are |
+| `height` | In a view, the rows; in a panel, `undefined`: it takes the rows it needs |
+
+**What to import.** `react`, `minimal/ui`, and the `.ts` and `.tsx` files of the folder with relative paths (`./parts/bar.ts`). The elements are [OpenTUI](https://opentui.com)'s: `<box>` (a flexbox), `<text>`, `<span>`, `<scrollbox>`, `<input>`; text goes only inside `<text>`. Packages from npm and other files of the folder are not available. `minimal/ui` (`ui/src/api.tsx`) has:
+
+| Name | What it is |
+| --- | --- |
+| `useColors()` | `color(name)`: the `#rrggbb` of a theme colour (`accent`, `muted`, …; no `$`), and it follows `/theme` |
+| `useKeys(handler)`, `isKey(key, "ctrl+x")` | The keys pressed in a view; the handler returns whether it used the key. Esc always closes the view. In a panel it gets none: the prompt has the keyboard |
+| `useClock(fps, running=true)` | The time in milliseconds, redrawing `fps` times a second: for animations |
+| `useSyntax()` | The highlighting of `<code>`, `<diff>` and `<markdown>` in the theme's colours (`syntaxStyle`) |
+| `Button` | A button: `label`, `press` |
+| `Card` | A frame: `title`, `right` (short text in the corner), `fold` (called on a click on the title) |
+| `Lines`, `Pieces` | Styled text from Python: `lines`, or one `line` inside a `<text>`. The type is `Styled`; `styled_lines` and `styled_line` of `minimal.api` make it. Name the colours without `$` |
+| `Source` | Code or a diff with line numbers: `body`, `limit` |
+| `Spinner` | One turning character inside a `<text>`: `fg` |
+
+**Loading.** minimal compiles `ui.tsx` itself: there is no build step. `/reload` loads it again if one of its files changed (what its components keep in `useState` starts over) and leaves it alone if not. A file that does not compile, or a component that throws, is reported as `[extension] …` and shows `✘` in its place; the rest of the interface goes on. `minimal ext check` checks the Python only. To check the types, run `python3 scripts/check_tsx.py <folder>` in a minimal checkout ([setup](../CONTRIBUTING.md#the-interface)).
+
+**Trust.** TypeScript runs with the user's permissions, like Python. `/trust` and the scan before a global install read every `.ts` and `.tsx` of the folder, and a change to one in a project asks again.
 
 ## Status segments
 
-`register_status(name, render, side, *, order=0)` adds a segment to the status line, `side` being one of `STATUS_SIDES`: `left` after the git branch or `right` before the context size (`order` sorts the segments of a side: [Placement](#placement-and-the-users-layout)). `render(ctx)` returns `None` for no segment, a string, a `(text, style)` tuple or a list of strings and `(text, style)` pieces (style names: [Panels](#panels)); the terminal UI also accepts a `textual.content.Content`. It runs on every redraw, so keep it cheap. A segment that raises, or returns an unknown style, is skipped and reported once.
-
-## Styling the terminal UI
-
-```python
-minimal.register_css("tight", """
-#sidebar { padding: 0; }
-.tool { margin-top: 0; }
-""")
-```
-
-`register_css(name, css)` (API 2.3) adds a Textual stylesheet to the terminal UI; registering the same `name` again replaces it, and it is gone when the extension no longer loads (every reload rebuilds them). It comes after minimal's own styles and before the user's `ui.css`, so the user has the last word. A stylesheet that does not parse is reported once as a UI error (`ext:name: stylesheet was not applied: line N: …`) and ignored. Prefer it to injecting CSS through Textual's private API, and prefer it to a widget's `DEFAULT_CSS` for changing minimal's own parts.
-
-These selectors are stable; anything else (other ids, Textual's inner widgets) can change in any release:
-
-| Selector | What it is |
-| --- | --- |
-| `#transcript` | The scrolling conversation; `Header` (its `.logo` and `.wordmark` children) is its first child |
-| `#top`, `#bottom`, `#left`, `#sidebar`, `#footer` | The widget areas ([Placement](#placement-and-the-users-layout)) |
-| `#composer`, `#prompt`, `#prompt-glyph` | The prompt box, its text area and the glyph before it |
-| `#statusline`, `#working` | The status line and the working indicator |
-| `.user`, `Markdown.assistant`, `.tool` (`.-pending`, `.-success`, `.-error`), `.output`, `.error` | The transcript's blocks: your message, the model's reply, a tool call by state, command output, an error |
-| `.-marked` | API 2.4. A transcript block an extension marked with `ctx.transcript.mark` ([Screens and the transcript](#screens-and-the-transcript)); the default style is a thick `$accent` left border |
-
-The theme's colours are CSS variables (`$accent`, `$muted`, `$dim`, `$border-muted`, `$user-message-bg`, `$tool-success-bg`, …; `CSS_VARIABLES` lists them), so a stylesheet follows `/theme`. Use `ctx.theme` when Python needs a colour, and listen for `theme_change` to recompute it.
+`register_status(name, render, side, *, order=0)` adds a segment to the status line, `side` being one of `STATUS_SIDES`: `left` after the git branch or `right` before the context size (`order` sorts the segments of a side: [Placement](#placement-and-the-users-layout)). `render(ctx)` returns `None` for no segment, a string, a `(text, style)` tuple or a list of strings and `(text, style)` pieces (styles: [Panels](#panels)). It runs on every redraw, so keep it cheap. A segment that raises, or returns an unknown style, is skipped and reported once.
 
 ## Placement and the user's layout
 
-The terminal UI has five areas for widgets and panels (`WIDGET_AREAS`):
+The terminal UI has six areas for panels (`WIDGET_AREAS`):
 
 | Area      | Where                                                                                                   |
 | --------- | ------------------------------------------------------------------------------------------------------- |
+| `header`  | at the start of the conversation, in the place of the logo, and scrolls away with it. While its panels show nothing the logo is there |
 | `top`     | above the transcript                                                                                    |
 | `bottom`  | between the transcript and the prompt                                                                   |
 | `sidebar` | a column on the right (`ui.sidebar` puts it on the left or hides it); shown only when it has something |
 | `left`    | a column on the left, built like the sidebar                                                            |
 | `footer`  | under the status line                                                                                   |
 
-`top`, `bottom` and `footer` size to their content: give a widget a height and do not `dock` it. The widgets and panels of an area stack by `order` (an integer, default `0`, lower first), then in registration order; status segments sort the same way within their side. minimal's own segments have orders from -40 to 0 on the left and 100 to 110 on the right (`model`, `path`, `git`, `mode`; `context`, `extensions`, `session`), so a segment you leave at `0` goes after them on the left and before them on the right, and `order=-50` puts yours first.
+A panel takes the rows it needs, and the two columns scroll. In a terminal under 100 columns the columns are hidden until the user presses `Ctrl+B`: put what must always be seen in another area or in the status line. The panels of an area stack by `order` (an integer, default `0`, lower first), then in registration order; status segments sort the same way within their side. minimal's own segments have orders from -40 to 0 on the left and 100 to 110 on the right (`model`, `path`, `git`, `mode`; `context`, `extensions`, `session`), so a segment you leave at `0` goes after them on the left and before them on the right, and `order=-50` puts yours first.
 
-A widget's height is its own to set (a `height` in its `DEFAULT_CSS`, or `widget.styles.height`), and the user can override it without code: `ui.widgets.<name>.height` (API 2.4, an integer from 1 to 100 rows) sizes any widget or panel, in a column area as in `top`, `bottom` and `footer`; leave it out and the widget keeps its own height. A widget that wants the keyboard, such as an embedded terminal, takes it with `ctx.focus_widget(name, hold=True)` ([`ctx`](#ctx-the-context)): the UI would otherwise move the focus back to the prompt when the next turn or command ends.
+Your placement is a default. The user can move, reorder and hide any panel or status segment, minimal's own included, without editing code: `/ui move session footer`, `/ui hide git`, or the `ui.widgets` and `ui.status` [settings](settings.md#ui-settings) (keys are the names you registered); `ui.widgets.<name>.height` gives a panel a fixed number of rows. A name you register as a status segment that is also one of minimal's own (`git`, `model`) replaces it.
 
-Your placement is a default. The user can move, reorder and hide any widget, panel or status segment, minimal's own included, without editing code: `/ui move session footer`, `/ui hide git`, or the `ui.widgets` and `ui.status` [settings](settings.md#ui-settings) (keys are the names you registered). A name you register as a status segment that is also one of minimal's own (`git`, `model`) replaces it. Do not assume your widget is mounted: `ctx.widget(name)` is `None` for one the user hid.
+Colours come from the theme: use the names of [styled text](#panels) instead of fixed colours so that a panel follows `/theme`. `ctx.theme.colors` has them as `#rrggbb` for Python, and `theme_change` says when they change.
 
 ## Keybindings
 
@@ -568,33 +681,31 @@ minimal.register_keybinding("f6", lambda ctx: ctx.run_command("/mode plan"), "pl
 
 `register_keybinding(key, run, description="", *, show=False, name="", terminal=False)` (and the `@minimal.keybinding(key, *, description, show, name, terminal)` decorator, which takes the description from the function's docstring) binds a global key to `run(ctx)`. It runs on a worker thread, like a slash command (unless `terminal=True`, below): it may print (the output goes to the transcript), ask the user questions with `ctx.ui` and call anything on `ctx`; the prompt is locked meanwhile. An error it raises is shown once as `[extension] key <key> (<id>): <message>`. A key is ignored while a turn, a command or a dialog is running. The bindings are in force after every load and are dropped and made again on every `/reload`.
 
-- **Key names** are Textual's: modifiers `ctrl`, `alt`, `shift`, `meta`, `super` joined with `+` to a letter, a digit, `f1`-`f24` or a named key (`ctrl+o`, `alt+x`, `f5`, `ctrl+shift+left`). Without `ctrl`, `alt`, `meta` or `super` only function keys and `insert` are accepted (a bare letter would steal typing). The terminal decides which combinations reach the app: `ctrl+<letter>`, function keys and `alt+<letter>` usually do.
+- **Key names** are modifiers `ctrl`, `alt`, `shift`, `meta`, `super` joined with `+` to a letter, a digit, `f1`-`f24` or a named key (`ctrl+o`, `alt+x`, `f5`, `ctrl+shift+left`). Without `ctrl`, `alt`, `meta` or `super` only function keys and `insert` are accepted (a bare letter would steal typing). The terminal decides which combinations reach the app: `ctrl+<letter>`, function keys and `alt+<letter>` usually do.
 - **Reserved keys** (`RESERVED_KEYS`) are refused with a `ValueError` (a load error for the extension): `escape`, `ctrl+c`, `ctrl+p`, `ctrl+q`, `enter`, `tab`, `shift+tab`, `ctrl+b`, the arrows, `home`/`end`, `pageup`/`pagedown`, `backspace`/`delete` and the prompt's editing keys (`ctrl+a`, `ctrl+e`, `ctrl+k`, `ctrl+u`, `ctrl+w`, `ctrl+z`, …).
 - **Duplicates.** Two extensions binding the same key: the later one (load order) wins and the reload reports `<id>: key ctrl+o was bound by <other>'s binding '<label>'; replaced`. Two bindings of one extension cannot share a `name` (or description).
-- **`show=True`** lists the key (with its description) in Textual's `Footer` widget, for an extension widget that uses one: a `Footer` subclass with `DEFAULT_CSS = "Keys { dock: none; }"` in the `footer` area (a docked widget leaves the area zero rows tall). minimal draws no key hints of its own: `/ui` lists every key.
+- **`show=True`** marks the key as worth showing; minimal draws no key hints of its own, and `/ui` and `/help` list every key.
 - **Re-keying.** The user gives a binding another key under `ui.keys` by `<extension id>:<name>` (`name`, else the description, else the key): `{"ui": {"keys": {"example:stats": "alt+s"}}}`; `""` unbinds it. `ui.keys` also rebinds minimal's own actions (`interrupt`, `toggle_sidebar`, `cycle_mode`; `KEY_ACTIONS`). Give every binding a stable `name` so a description edit does not break users' settings.
-- **`terminal=True`** (API 2.4: `register_keybinding(..., terminal=True)`, `@minimal.keybinding(key, terminal=True)`) runs the key like a `terminal=True` command instead: the UI suspends itself and `run(ctx)` runs on the UI thread, in the real terminal, for a full-screen program (`fzf`, `$EDITOR`, `lazygit`) or anything that reads the keyboard. What it prints is gone when the UI returns: **return a str** (shown in the transcript afterwards), use `ctx.show(text)`, or put the result in the prompt with `ctx.ui.set_draft(text)`; an error it raises is shown after the resume. The prompt and the working indicator are locked meanwhile, and the key is ignored while a turn, a command or a dialog is running, as for any key. `ctx.ui.ask`, `choose`... use the plain terminal there. After it the UI refreshes the status line and moves the focus back to the prompt. `KeybindingSpec.terminal` carries the flag, and `ctx.keybindings()` and `/ui` list the key as usual.
+- **`terminal=True`** (`register_keybinding(..., terminal=True)`, `@minimal.keybinding(key, terminal=True)`) runs the key like a `terminal=True` command instead: the UI suspends itself and `run(ctx)` runs in the real terminal, for a full-screen program (`fzf`, `$EDITOR`, `lazygit`) or anything that reads the keyboard. What it prints is gone when the UI returns: **return a str** (shown in the transcript afterwards), use `ctx.show(text)`, or put the result in the prompt with `ctx.ui.set_draft(text)`; an error it raises is shown after the resume. The prompt and the working indicator are locked meanwhile, and the key is ignored while a turn, a command or a dialog is running, as for any key. `ctx.ui.ask`, `choose`... use the plain terminal there. After it the UI refreshes the status line. `KeybindingSpec.terminal` carries the flag, and `ctx.keybindings()` and `/ui` list the key as usual.
 
 ## Renderers
 
 ```python
 def render_fence(ctx, block):
-    if block["closed"]:
-        return [[("┌ ", "muted"), (block["language"], "bold")], *block["source"].splitlines()]
-    return None  # still streaming: draw the default
+    return [[("┌ ", "muted"), (block["language"], "bold")], *block["source"].splitlines()]
 
 minimal.register_renderer("fence:mermaid", render_fence)
 ```
 
-`register_renderer(kind, render)` draws one kind of transcript block yourself; registering a kind again replaces it. `render(ctx, block)` returns `None` to keep the default drawing, a string, or lines as for panels. A renderer that raises is reported once and the default is drawn. Kinds and their `block`:
+`register_renderer(kind, render)` draws one kind of transcript block yourself; registering a kind again replaces it. `render(ctx, block)` returns `None` to keep the default drawing, or what a panel may return: text, lines or a [component](#components), but without anything to click (a `button`, or a function given to `grid` or `component`, is an error). Fences and alerts are drawn when the text is finished; until then they show as Markdown. A renderer that raises is reported once and the default is drawn. Kinds and their `block`:
 
 | Kind                | `block`                                                                                                                                       |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fence:<language>`  | `{"kind", "language", "source", "closed", "width"}`: a Markdown code fence of that language (lowercase, first word of the info string). While it streams, `source` holds its complete lines and `closed` is false; a reply that ends with the fence open draws it once more as closed |
+| `fence:<language>`  | `{"kind", "language", "source", "closed", "width"}`: a Markdown code fence of that language (lowercase, first word of the info string). `closed` is always true |
 | `blockquote:alert`  | `{"kind", "alert", "text", "width"}`: a GitHub alert (`> [!NOTE]`); `alert` is `note`, `tip`, `important`, `warning` or `caution`, `text` the first paragraph after the marker. The quote's other paragraphs are drawn normally below the lines |
 | `tool:<name>`       | `{"kind", "call", "result"}`: the body of a call to that tool. Called with `result` `None` when the call is shown and again with the `tool_result` block when it finishes |
 
-Only the terminal UI draws renderers; `width` is the columns available.
+Only the terminal UI draws renderers; `width` is the columns available, and the block is drawn again when they change.
 
 ## Themes
 
@@ -602,7 +713,7 @@ Only the terminal UI draws renderers; `width` is the columns available.
 minimal.register_theme("ocean", dark=True, background="#0b1622", foreground="#d0e4f5", accent="#4fc3f7")
 ```
 
-A theme needs `background`, `foreground` and `accent` (`#rrggbb`); the other colours (`THEME_COLORS`: `surface`, `muted`, `error`, `user_bg`, `diff_added`, …) are optional and derived when left out. The built-in theme is `minimal` (black and white) and cannot be replaced; `amber`, `dark` and `light` are in the marketplace's `themes/` (install them with `/ext` → Themes). Registered themes appear in `/theme` and `Ctrl+P` → Theme. If a reload removes the active theme, the UI goes back to `minimal`. `minimal.api.theme` (also `minimal.api.glyphs`) holds the glyphs (`theme.SUCCESS`, `theme.BRANCH`, …) and imports no UI toolkit; its old names for the built-in theme (`DEFAULT`, `MINIMAL`, `build`, `available`) were removed in API 2.0 (the colour themes are internal to the terminal UI, `minimal.ui.tui.theme`).
+A theme needs `background`, `foreground` and `accent` (`#rrggbb`); the other colours (`THEME_COLORS`: `surface`, `muted`, `error`, `user_bg`, `diff_added`, …) are optional and derived when left out. The built-in theme is `minimal` (black and white) and cannot be replaced; `amber`, `dark` and `light` are in the marketplace's `themes/` (install them with `/ext` → Themes). Registered themes appear in `/theme`. If a reload removes the active theme, the UI goes back to `minimal`. `minimal.api.theme` (also `minimal.api.glyphs`) holds the glyphs (`theme.SUCCESS`, `theme.BRANCH`, …).
 
 ## Header logo
 
@@ -610,9 +721,9 @@ A theme needs `background`, `foreground` and `accent` (`#rrggbb`); the other col
 minimal.register_logo(["#.#", "###"], {"#": "#4fc3f7"}, align="center")
 ```
 
-Without a logo, the welcome header is a left-aligned wordmark, `─●─  m i n i m a l ▌  ─●─`, with the tagline `bare by default. yours by config.` and the version under it. A logo replaces the wordmark with pixel art; `align` (`"left"`, `"center"` by default, or `"right"`) places it and the header text under it.
+Without a logo, the welcome header is a left-aligned wordmark, `─●─  m i n i m a l ▌  ─●─`, with the tagline `bare by default. yours by config.` and the version under it. A logo replaces the wordmark with pixel art; `align` (`"left"`, `"center"` by default, or `"right"`) places it and the version under it.
 
-`art` is a list of equal-length strings, one character per pixel (`" "` or `"."` transparent); `colors` maps every other character to `#rrggbb` or a theme variable such as `$accent` or `$foreground`, so the logo can follow `/theme`. Two pixel rows make one terminal row, drawn with half blocks (`▀▄█`) in truecolor. The last logo loaded wins. The marketplace's `widgets/logo.py` is a gradient pixel-art M with the `minimal` wordmark; its colours are constants at the top of the file. `LogoSpec` and `logo_content` (in `minimal.api`) render a logo outside the header.
+`art` is a list of equal-length strings, one character per pixel (`" "` or `"."` transparent); `colors` maps every other character to `#rrggbb` or a theme variable such as `$accent` or `$foreground`, so the logo can follow `/theme`. Two pixel rows make one terminal row, drawn with half blocks (`▀▄█`) in truecolor. The last logo loaded wins. For a header that moves or is not pixel art, put a [panel](#panels) in the `header` area: it takes the place of the logo. The marketplace's `widgets/logo` does both: a gradient M with the `minimal` wordmark, registered as a logo, or as a component of its `ui.tsx` when it is animated.
 
 To make a logo from any image (pixel art or a picture), convert it with `scripts/logo.py` from the minimal repository (a standalone script, not part of the installed package; `uv run` fetches Pillow for it):
 
@@ -632,13 +743,13 @@ A project's `./.minimal/extensions/` is code from the repository, so minimal doe
 
 ## Reloading
 
-`/reload`, the model's `reload_extensions` tool and `ctx.reload()` rebuild every registration from disk in place (modes and prompt sections included; the current mode stays if it is registered again): new tools are offered on the model's next request, even in the middle of a turn, and widgets are remounted; the `ui.*` settings (layout, keys, density, stylesheet) are applied again. Before that, every `on_dispose` function of the extensions loaded so far runs, so a thread or timer started by the old copy does not outlive it. Load errors (syntax errors, a missing or unsupported `__api__`, setting errors) are listed in the summary, and returned to the model when it reloaded.
+`/reload`, the model's `reload_extensions` tool and `ctx.reload()` rebuild every registration from disk in place (modes and prompt sections included; the current mode stays if it is registered again): new tools are offered on the model's next request, even in the middle of a turn, the panels are drawn again and each `ui.tsx` that changed is loaded again; the `ui.*` settings (layout, keys, density) are applied again. Before that, every `on_dispose` function of the extensions loaded so far runs, so a thread or timer started by the old copy does not outlive it. Load errors (syntax errors, a missing or unsupported `__api__`, setting errors) are listed in the summary, and returned to the model when it reloaded.
 
 ## Publishing and `minimal ext check`
 
 A marketplace is a git repository with one top-level folder per category: `extensions/`, `themes/`, `tools/` and `widgets/`, with extension files and package folders. Other files and folders are not items. `/ext`, `ext_search` and `ext_install` install into `~/.minimal/extensions/<category>/` (`extensions` items directly into `~/.minimal/extensions/`), or the project's; a name is unique per category. Publishing (`/ext publish`, `ext_publish`) files an item under `<category>/`. Listings need a docstring, `__version__` and `__api__`.
 
-**Versions are commits.** minimal keeps a clone of the marketplace and, for each item, looks at the commits that touched its path, newest first. It offers and installs the newest one whose `__api__` this minimal can run: HEAD's if it can, otherwise an older one (extracted with `git archive`, and labelled "latest for this minimal (newer needs API 2)"). So publishing a version for a new API major does not strand users of the old one, as long as the old version stays in the history; an item with no version for this minimal is shown but not installed.
+**Versions are commits.** minimal keeps a clone of the marketplace and, for each item, looks at the commits that touched its path, newest first. It offers and installs the newest one whose `__api__` this minimal can run: HEAD's if it can, otherwise an older one (extracted with `git archive`, and labelled "latest for this minimal (newer needs API 4)"). So publishing a version for a new API major does not strand users of the old one, as long as the old version stays in the history; an item with no version for this minimal is shown but not installed.
 
 **The lockfile.** Each extensions folder (`~/.minimal/extensions/` and `./.minimal/extensions/`) has a `.lock.json` written by the marketplace on install and update and cleaned on uninstall. It is keyed by extension id (`name`, or `category/name`) and holds `marketplace`, `commit`, `version`, `api` and `sha256` (over each installed file's path and bytes) of the copy as installed. The loader skips dot-files, so it is never loaded. Updates compare commits, not bytes: an item is outdated when its locked commit is not the one on offer. A copy whose files no longer match `sha256` has local changes; `/ext` leaves its update unticked ("local changes will be overwritten") and `ext_install` refuses it unless called with `force: true`. A copy without a lock entry (installed by hand or by an older minimal) is compared byte by byte with the offered version and has no local-change protection.
 
@@ -664,7 +775,7 @@ WARN extensions/lenses: head is larger than tail; using 20
 FAIL widgets/broken: syntax error: '(' was never closed (broken.py, line 2)
 ```
 
-In a marketplace checkout `ext check` looks at every item of every category folder. `WARN` means a module the extension imports is not installed here (also when the extension raises `ImportError(..., name="pkg")` for a missing `pkg` itself), or (API 2.4) the extension reported a non-fatal problem with `minimal.report_problem(text)`: it loads, so a `WARN` never fails the exit status; `FAIL` is a missing docstring, version or `__api__`, an `__api__` this minimal does not provide, a malformed `__dependencies__`, `__depends__` or `__conflicts__`, a load error, a settings error, or both `x.py` and `x/` in one category. The exit status is 1 if any line is `FAIL`.
+In a marketplace checkout `ext check` looks at every item of every category folder. `WARN` means a module the extension imports is not installed here (also when the extension raises `ImportError(..., name="pkg")` for a missing `pkg` itself), or the extension reported a non-fatal problem with `minimal.report_problem(text)`: it loads, so a `WARN` never fails the exit status; `FAIL` is a missing docstring, version or `__api__`, an `__api__` this minimal does not provide, a malformed `__dependencies__`, `__depends__` or `__conflicts__`, a load error, a settings error, or both `x.py` and `x/` in one category. The exit status is 1 if any line is `FAIL`.
 
 Only the package name of a `__dependencies__` entry is checked when deciding what is missing, not its version range.
 
@@ -679,61 +790,47 @@ Import from `minimal.api` only; these names stay put when internal modules move.
 | `AgentResult`, `AgentInfo`, `MAIN_AGENT`, `AGENT_STATUSES`  | What `run_agent_result` returns, what `ctx.agents()` lists, the id of the user's turn (`"main"`) and the statuses |
 | `ModeSpec`, `PROMPT_SECTIONS`, `PromptText`                 | What `ctx.mode_info()` returns (`name`, `description`, `tools`, `exclude_tools`, `system_note`, `read_only`), the built-in prompt section names, the type of a section's text |
 | `Provider`, `ProviderSpec`, `Reply`, `Usage`, `result_text` | Providers and replies; `result_text(content)` is a reply's or a tool result's text (a picture counts as `[image: media_type, N bytes]`) |
-| `image_block`, `IMAGE_TYPES`                                | `image_block(data, media_type)` builds an `image` block from bytes (or base64 text) of one of `IMAGE_TYPES`, for a tool result or a message (API 2.3) |
-| `REASONING_EFFORTS`                                         | `("low", "medium", "high")`: the values of `reasoning_effort` and `ctx.set_reasoning_effort` (API 2.3) |
+| `image_block`, `IMAGE_TYPES`                                | `image_block(data, media_type)` builds an `image` block from bytes (or base64 text) of one of `IMAGE_TYPES`, for a tool result or a message |
+| `REASONING_EFFORTS`                                         | `("low", "medium", "high")`: the values of `reasoning_effort` and `ctx.set_reasoning_effort` |
 | `openai_compatible`                                         | `openai_compatible(name, base_url, default_model, *, key_env=None, description="")` returns a `ProviderSpec` for an OpenAI-compatible server |
 | `AnthropicProvider`                                         | The Anthropic Messages provider, to subclass: set `name`, and `identity` (a first system block) for a provider that reaches Claude another way (the marketplace's `claude_subscription`), and build it with your own `client` |
 | `TurnInterrupted`                                           | Raised when the user interrupts                                   |
 | `USER_DENIED`                                               | The text of a tool result the user declined                       |
 | `ToolCallEvent`, `ToolResultEvent`, `TurnEndEvent`, `SessionStartEvent`, `SessionSwitchEvent`, `TurnStartEvent`, `BeforeRequestEvent`, `AfterResponseEvent`, `ShutdownEvent`, `ProviderErrorEvent`, `AgentStartEvent`, `AgentEndEvent`, `ModeChangeEvent` | Event payload types |
-| `EVENTS`, `WIDGET_AREAS`, `STATUS_SIDES`, `THEME_COLORS`    | Valid event names, widget areas (`top`, `bottom`, `sidebar`, `left`, `footer`), status sides and theme colours |
+| `ui`                                                        | The [components](#components) of panels and views                 |
+| `EVENTS`, `WIDGET_AREAS`, `STATUS_SIDES`, `THEME_COLORS`    | Valid event names, panel areas (`header`, `top`, `bottom`, `sidebar`, `left`, `footer`), status sides and theme colours |
+| `STYLES`, `styled_line`, `styled_lines`                     | The style names, and what turns styled text into lists of `(text, style)` pieces, for the props of a `ui.tsx` component |
 | `KeybindingSpec`, `RESERVED_KEYS`, `KEY_ACTIONS`            | A registered keybinding (`key`, `run`, `description`, `show`, `name`, `ext`, `id`), the keys no extension may bind, and minimal's own key actions with their default keys |
-| `LogoSpec`, `logo_content`, `theme`, `glyphs`               | Logo description, `logo_content(spec)` (a `LogoSpec` as Textual content) and the UI glyphs |
-| `UsageTotals`                                               | What `ctx.usage` returns: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `requests` and (API 2.4) `by_model`, the same per `"provider/model"` |
-| `SessionInfo`, `NotifyEvent`                                | What `ctx.session_info()` / `ctx.sessions_info()` return and the `notify` payload (API 2.4) |
+| `LogoSpec`, `PanelSpec`, `RendererSpec`, `theme`, `glyphs`  | A registered logo, panel and renderer, and the UI glyphs          |
+| `UsageTotals`                                               | What `ctx.usage` returns: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `requests` and `by_model`, the same per `"provider/model"` |
+| `SessionInfo`, `NotifyEvent`                                | What `ctx.session_info()` / `ctx.sessions_info()` return and the `notify` payload |
 | `glob_regex`                                                | The glob matcher of `glob` and of path permission rules           |
-| `ThemeInfo`, `ThemeChangeEvent`, `CSS_VARIABLES`, `CssSpec`  | What `ctx.theme` returns (`name`, `dark`, `colors`: `#rrggbb` by name), the `theme_change` payload, the CSS variables `$name` may stand for in styled text, and a registered stylesheet (API 2.3) |
-| `ContextSettings`, `SETTING_MERGES`, `normalize_key`        | What `ctx.settings` is; the values of a `declare_settings` schema entry's `merge` (`"replace"`, `"deep"`); `normalize_key(key, what="key")` returns a key name as Textual spells it (stripped, lowercased) or raises `ValueError` starting with `what` if it is not one a binding can take (a bare letter would steal typing): validate a user-chosen key before `register_keybinding` or writing `ui.keys` (API 2.4) |
-| `GitInfo`, `KeyInfo`, `SettingsSpec`                        | What `ctx.git()`, `ctx.keybindings()` and a `declare_settings` call (`id`, `defaults`, `schema`, `values`) give (API 2.3) |
+| `ThemeInfo`, `ThemeChangeEvent`                             | What `ctx.theme` returns (`name`, `dark`, `colors`: `#rrggbb` by name) and the `theme_change` payload |
+| `ProcessResult`, `stream_hook`                              | What `ctx.run_process` returns; `stream_hook(on_text, "thinking"\|"tool_input")`, with which a provider shows reasoning and tool calls as they arrive ([Adding a provider](architecture.md#adding-a-provider)) |
+| `ContextSettings`, `SETTING_MERGES`, `normalize_key`        | What `ctx.settings` is; the values of a `declare_settings` schema entry's `merge` (`"replace"`, `"deep"`); `normalize_key(key, what="key")` returns a key name as minimal spells it (stripped, lowercased) or raises `ValueError` starting with `what` if it is not one a binding can take (a bare letter would steal typing): validate a user-chosen key before `register_keybinding` or writing `ui.keys` |
+| `GitInfo`, `KeyInfo`, `SettingsSpec`                        | What `ctx.git()`, `ctx.keybindings()` and a `declare_settings` call (`id`, `defaults`, `schema`, `values`) give |
 
 ## API versions
 
-`minimal.api` and the `Extension`/`Context` objects it exports are versioned apart from minimal itself: `API_VERSION` is `MAJOR.MINOR` (this minimal: `2.7`). A minor version only adds names or members; a major version changes or removes something. A minimal release that leaves the API alone does not change it, so extensions do not need touching for it.
+`minimal.api` and the `Extension`/`Context` objects it exports are versioned apart from minimal itself: `API_VERSION` is `MAJOR.MINOR` (this minimal: `3.0`). A minor version only adds names or members; a major version changes or removes something. A minimal release that leaves the API alone does not change it, so extensions do not need touching for it.
 
-API 1.1 added the events `session_start`, `session_switch`, `turn_start`, `before_request`, `after_response`, `shutdown` and `provider_error`, `minimal.on_dispose`, `minimal.data_dir`, `ctx.notify`, `ctx.use_provider`, `ctx.queue_user_message`, and request options: `Provider.stream(..., options=None)` (`max_tokens`, `temperature`; passed only when set, so older providers keep working) and `ctx.complete(..., options=None)`. An extension using any of them declares `__api__ = "1.1"`.
+### Moving from API 2 to 3
 
-API 1.3 (1.2 was never released) added `register_panel` and `register_renderer` (and `PanelSpec`, `RendererSpec`, `STYLES`, `styled_line`, `styled_lines` in `minimal.api`), the `end` live event, styled-text status segments and `minimal.api.glyphs`; importing `minimal.api` no longer imports Textual. An extension using any of them declares `__api__ = "1.3"`.
+Most extensions only need `__api__ = "3"`: tools, commands, events, providers, modes, panels, status segments, themes and keys are unchanged. What is gone, and what to use:
 
-API 2.0 removed the theme names of `minimal.api.theme` (`DEFAULT`, `MINIMAL`, `build`, `available`): the colour themes are internal to the terminal UI (`minimal.ui.tui.theme`). They are in `REMOVED`. Everything else is unchanged, but a major version refuses every extension written for the old one, so extensions declare `__api__ = "2"` (nothing else in them needs to change unless they used those names).
+| Removed in 3.0 | Instead |
+| --- | --- |
+| `minimal.register_widget` | `@minimal.panel` or `register_panel`, returning a [component](#components); for anything else, a component in a [`ui.tsx`](#drawing-with-react-uitsx). `refresh_state` is `render`, and `refresh_live` is the panel's `live` |
+| `ctx.ui.screen` | `ctx.ui.view` ([Views](#views-pickers-and-the-transcript)) |
+| `ctx.widget`, `ctx.focus_widget`, `ctx.focus_composer` | Keep the data in the extension and call `ctx.invalidate()`. Only a view takes the keyboard from the prompt |
+| `minimal.register_css`, `CssSpec`, the `ui.css` setting | `register_theme` for colours, `ui.density`, `ui.widgets` and `/ui` for the layout. Nothing restyles minimal's own blocks |
+| `CSS_VARIABLES` | `THEME_COLORS`. The old `$names` still work in styled text |
+| `logo_content` | `register_logo`, or a panel in the `header` area |
+| Textual's `Content` in panels, segments, renderers and `overlay` | Styled text or a component |
+| A `fence:` renderer called while the text streams (`closed` false) | It is called once the text is finished |
 
-API 2.1 added `minimal.add_provider(spec)` and `minimal.api.openai_compatible(...)` (several OpenAI-compatible servers at once), `minimal.api.AnthropicProvider`, and the `ProviderSpec` fields `sdk` and `install` (the optional package a provider imports and what to install when it is missing) and `login`, `logout` and `account` (a provider that signs in with a browser or an account instead of a key: `minimal --login [provider]`, `/login`, `/logout` and setup call them; `login()` blocks and prints its instructions, raises `ValueError` with a message for the user if it fails, and `account()` returns who is signed in or `None`). An extension using any of them declares `__api__ = "2.1"`.
-
-API 2.2 added modes (`minimal.register_mode`, `ctx.mode`, `ctx.modes()`, `ctx.mode_info()`, `ctx.set_mode()`, `ctx.cycle_mode()`, the `mode_change` event, `/mode`), agent identity (`agent_id` and `parent_id` in the payloads of the loop events, the `agent_start` and `agent_end` events, `ctx.agent_id`, `ctx.parent_id`, `ctx.agents()`, `ctx.cancel_agent()`), the extended `ctx.run_agent` keywords and `ctx.run_agent_result` with `AgentResult`, named prompt sections (`minimal.register_prompt_section`, `minimal.remove_prompt_section`, `ctx.prompt_sections()`) and `project_trusted` on `Extension` and `Context`; `minimal.api` gained `AgentResult`, `AgentInfo`, `MAIN_AGENT`, `AGENT_STATUSES`, `ModeSpec`, `PROMPT_SECTIONS`, `PromptText` and the three event payload types. Nothing was removed or changed: the new payload keys are additions, the new `run_agent` keywords are optional, and the `ctx` an agent's tools get is the app's with its own identity and cancel flag. An extension using any of them declares `__api__ = "2.2"`.
-
-API 2.3 added (read-only tools, turn limit, pictures and reasoning) `read_only` on `Tool`, `register_tool` and `@minimal.tool` (concurrent calls to read-only tools), tools that return a list of `text` and `image` blocks, `ctx.max_turns`, `ctx.reasoning_effort` and `ctx.set_reasoning_effort()`, the `reasoning_effort` request option of `Provider.stream`, `image` blocks (in user messages and tool results) and `thinking` blocks (in assistant replies) in the canonical history, and `minimal.api.image_block`, `IMAGE_TYPES` and `REASONING_EFFORTS`; `result_text` shows a picture as `[image: media_type, N bytes]`. An extension using any of them declares `__api__ = "2.3"`.
-
-API 2.3 added `ctx.fork(at_index=None)` and `ctx.truncate(at_index)` (with `/fork` and `/rewind`), `ctx.complete_text(prompt, ...)` and the `model=` keyword of `ctx.complete`, `ctx.usage` (`UsageTotals`, also in `HostStatus`) with `/usage`, `ctx.progress(text)`, and the permission dialog's "this session" and "always" answers (the `Frontend.permission` and `Frontend.progress` methods a frontend implements). An extension using any of them declares `__api__ = "2.3"`.
-
-API 2.3 added `complete` to `@minimal.command` and `register_command` (and the `complete` field of the `Command` the registry keeps): `complete(args, ctx) -> list[str]` returns the completions of the text typed after `/name ` ([Commands](#commands)). An extension using it declares `__api__ = "2.3"`.
-
-API 2.3 added, for customisable interfaces: `minimal.register_keybinding` and the `@minimal.keybinding` decorator (`KeybindingSpec`, `RESERVED_KEYS`, `KEY_ACTIONS` in `minimal.api`), the `order` keyword of `register_widget`, `register_panel` and `register_status`, the areas `left` and `footer` in `WIDGET_AREAS`, and the metadata `__depends__` and `__conflicts__`. An extension using any of them declares `__api__ = "2.3"`.
-
-API 2.3 added, for extensions that look and behave the way the user wants: `ctx.invalidate()` (redraw from any thread), `ctx.theme` (`ThemeInfo`) and the `theme_change` event (`ThemeChangeEvent`), `$name` and `#rrggbb` pieces in styled text, the `title` and `collapsible` keywords of `register_panel` and `register_widget`, `minimal.register_css` (`CssSpec`, `CSS_VARIABLES`) with the stable selectors of [Styling the terminal UI](#styling-the-terminal-ui), the `schema` argument of `declare_settings` (`SettingsSpec`) with `/ext settings`, `ctx.context_window`, `ctx.git()` (`GitInfo`) and `ctx.keybindings()` (`KeyInfo`). An extension using any of them declares `__api__ = "2.3"`.
-
-API 2.4 added, for terminal tools and richer interfaces (terminal UI slice): `terminal=True` on `register_keybinding` and `@minimal.keybinding` (the key runs under a suspended UI like a `terminal` command; `KeybindingSpec.terminal`), `ctx.ui.get_draft()` and `ctx.ui.set_draft(text, *, append=False)` (the prompt's text, with `Frontend.draft` and `Frontend.set_draft`), `ctx.show(text, kind="output")` (a transcript block that survives a `terminal` command or key; `Frontend.show`) together with a str returned by a `terminal` command or key being shown after the resume, `Extension.builtin_commands()` (the built-in command names at `register` time), `ctx.git_refresh()`, `ctx.focus_widget(name, *, hold=False)` and `ctx.focus_composer()` (focus control with a hold that `after_action` respects; `Frontend.focus_widget` and `Frontend.focus_composer`) and the `height` field of `ui.widgets` overrides. Every new `Frontend` method has a no-op default in the plain terminal's frontend.
-
-API 2.4 added, for extensions that act on their own and drive the user's configuration: `minimal.ctx` (the `Context` once `register` returned), `ctx.settings` (`get`, `layers`, `update`, `unset`; `ContextSettings`), `ctx.set_theme(name, *, save=False)`, `minimal.api.normalize_key`, the `"merge": "deep"` field of a `declare_settings` schema entry (`SETTING_MERGES`), `minimal.report_problem(text)` (a `Warning:` line in the reload summary, `WARN` in `minimal ext check`), and a `ctx.run_command` that no longer clears the user's interrupt flag while a turn or command runs. A frontend implements `Frontend.set_theme(name) -> bool`. An extension using any of them declares `__api__ = "2.4"`.
-
-API 2.4 added, for extensions that show their own interface: `ctx.ui.screen(factory)` (a modal Textual screen), `ctx.ui.pick(...)` (a fuzzy-filtered list with a live highlight callback and a preview pane) and `ctx.ui.overlay(...)` (read-only scrollable text), the `timeout` keyword of every `ctx.ui` question, `ctx.transcript` (`Transcript`: jump to, mark and search messages; the stable `-marked` class) and the `ui.preview_lines` setting. An extension using any of them declares `__api__ = "2.4"`.
-
-API 2.4 added, for agent-heavy and housekeeping extensions: `cwd`, `reasoning_effort` and `mentions` on `ctx.run_agent` / `run_agent_result` (`Context.cwd` and `reasoning_effort` of the agent's `ctx` follow them), `reasoning_effort`, `options` and `messages` on `ctx.complete` / `complete_text`, `UsageTotals.by_model`, `model`, `provider` and `source` on `after_response` (which `ctx.complete` now fires, `source` `"complete"`), `ctx.session_info()` and `ctx.sessions_info()` (`SessionInfo`), `ctx.progress(text, key=None)` with one slot per tool call, the `notify` event (`NotifyEvent`) and `read_only` as a function on tools. An extension using any of them declares `__api__ = "2.4"`.
-
-API 2.5 added `minimal.set_command_wrapper(fn)` (`Registry.command_wrapper`): a hook that rewrites the argv of every `bash` call, for sandboxes. An extension using it declares `__api__ = "2.5"`.
-
-API 2.6 added `ctx.run_process(argv, *, timeout, input, cwd, env)` and `minimal.api.ProcessResult` (a program run with the sandbox applied; the command wrapper now also rewrites these calls), `ctx.ui.set_terminal_title(text)` (with `Frontend.terminal_write`) and the guarantees that `register_tool` works after `register` returned and that a `before_request` `messages` is a view for one request. An extension using the new names, or relying on those guarantees, declares `__api__ = "2.6"`.
-
-API 2.7 added `stream_hook(on_text, name)`: a provider calls `stream_hook(on_text, "thinking")(chunk)` with the model's reasoning and `stream_hook(on_text, "tool_input")(call_id, name, chunk)` with the JSON of a tool call as the model writes it (first with an empty chunk), and the terminal UI shows both live. With a plain function as `on_text` they do nothing. A provider using it declares `__api__ = "2.7"`.
+### Declaring and changing it
 
 Every extension declares the API it is written for with `__api__` (see [Metadata](#metadata)). The loader refuses one that declares nothing or another major version, before running any of its code, and says why; the marketplace installs the newest version of it written for this API, and lists it without installing if there is none. Importing a name `minimal.api` no longer has fails with the version that removed it and what to use instead (`minimal.api.REMOVED`), not a bare `cannot import name`.
 
-**Changing the API.** Adding something bumps the minor version, and extensions that use it declare that minor (`__api__ = "2.6"`). Changing or removing something bumps the major version and is recorded in `REMOVED`; extensions written for the old major stop loading with a clear message until a version for the new one is installed. `tests/test_api_surface.py` fails on any change to the public surface (`tests/golden/api_surface.txt`; regenerate it with `PINNED_API_WRITE=1` for an approved change). 2.x only grows: a name that is to go keeps working, with a warning, for at least one minor version before the API 3.0 that removes it.
+**Changing the API.** Adding something bumps the minor version, and extensions that use it declare that minor (`__api__ = "3.1"`). Changing or removing something bumps the major version and is recorded in `REMOVED`; extensions written for the old major stop loading with a clear message until a version for the new one is installed. `tests/test_api_surface.py` fails on any change to the public surface (`tests/golden/api_surface.txt`; regenerate it with `PINNED_API_WRITE=1` for an approved change). 3.x only grows: a name that is to go keeps working, with a warning, for at least one minor version before the major one that removes it.

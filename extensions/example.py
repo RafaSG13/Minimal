@@ -38,8 +38,8 @@ def register(minimal):
     # 4) An extra note in the system prompt.
     minimal.append_system_prompt("Always reply in the same language the user writes in.")
 
-    # 5) A visual component any frontend can draw: a sidebar panel, redrawn after every turn. `order` puts it
-    #    before the other widgets of its area; the user can move, reorder or hide it without touching this file:
+    # 5) A sidebar panel, redrawn after every turn; it may also return components of minimal.api.ui. `order` puts it
+    #    before the other panels of its area; the user can move, reorder or hide it without touching this file:
     #    /ui move session footer, /ui hide session, or "ui": {"widgets": {"session": {...}}} in settings.json.
     minimal.register_panel(
         "session", lambda ctx: f"{len(ctx.messages)} messages\n{ctx.provider_name} · {ctx.model}", order=-10

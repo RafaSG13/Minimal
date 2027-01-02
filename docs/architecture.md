@@ -3,7 +3,8 @@
 ```mermaid
 flowchart LR
   cli[cli.main] --> app[App]
-  cli --> tui["ui/tui: Textual"] --> host[Host]
+  cli --> bridge["ui/bridge.py: Bridge"] --> host[Host]
+  bridge <-->|"JSON lines over a socket"| interface["ui/: the interface<br/>(React on OpenTUI, its own process)"]
   host --> commands[App.run_command]
   host --> turn[App.run_turn]
   turn --> agent[agent.run_agent]
@@ -20,7 +21,11 @@ flowchart LR
 
 **One user turn.** `App.run_turn` appends the user message and calls `run_agent`. The loop asks the current provider for a reply; `before_request` handlers may change what one request sends (a summary instead of a long history, say), and a failed request goes to `provider_error` handlers, which may retry it or switch provider (with no handler verdict a transient error is retried, `retry.max_attempts`). If the reply calls tools, each call goes through `tool_call` handlers (which can veto it; one that raises blocks it), permission rules (a deny fails the call, an allow skips the question), user confirmation, the tool itself, and `tool_result` handlers (which can rewrite the output). The calls of one reply run one by one, except that consecutive calls to tools marked `read_only` (`read`, `grep`, `glob`) run concurrently (`tools.max_parallel`, default 4), checked and answered in order. The results go back to the model, and this repeats until it answers without tools (`agent.max_turns` requests at most, default 50). If a turn fails or is interrupted before the model replied, it is dropped from the history; after that, it is kept, with the finished tool results, an error for each call not finished and a closing `[turn interrupted: …]` note. A reply cut off by the output token limit never runs its tool calls: each gets an error asking for smaller steps. The session file is appended to after every turn.
 
-**Interface.** The terminal UI (`ui/tui/`, Textual) drives minimal through a `Host` (`core/host.py`): send a message, run a command, interrupt, read the status and what extensions add to the interface; it shows minimal through a `Frontend` (`core/app.py`) that it attaches to the host. `cli.py` imports Textual only when the UI opens, and `import minimal.api` loads no UI toolkit. `ConsoleFrontend` (plain stdout) is what an `App` uses before the UI attaches and what `/setup` and `/login` use while the UI is suspended.
+**Interface.** The terminal UI is a program of its own (`ui/`, TypeScript: React on [OpenTUI](https://opentui.com)) that `ui/launch.py` starts as a child process sharing the terminal. Python decides and keeps the state; the interface draws what it is told and reports what the user did. The two exchange JSON objects, one per line, over a socket. `ui/protocol.py` is the only definition of the messages: `scripts/gen_protocol.py` writes `ui/src/protocol.gen.ts` from it, a change bumps `VERSION`, and the two sides refuse to talk if theirs differ. `ui/bridge.py` is the Python end: it drives minimal through a `Host` (`core/host.py`: send a message, run a command, interrupt, read the status and what extensions add to the interface) and shows it through the `Frontend` (`core/app.py`) it attaches to the host. `import minimal.api` loads nothing of it. `ConsoleFrontend` (plain stdout) is what an `App` uses before the interface is up and what `/setup` and `/login` use while it is suspended.
+
+**What extensions draw.** A panel's `render` returns styled text or components (`extensions/components.py`), which are data: the bridge sends them and the interface draws them (`ui/src/node.tsx`). A click comes back as a message and the bridge calls the function in Python. The `ui.tsx` of an extension runs inside the interface, loaded from a private copy of the bytes that were read and reviewed for `/trust`, never from the extension's folder. All `render` functions run on one thread and what clicks call on another, so neither holds up the keyboard or the turn.
+
+**Packages.** `mnml-agent` is the Python part. `mnml-agent-ui` (`ui/package/`) is the compiled interface, one wheel per platform, and a dependency of the first; its major version is that of the protocol. In a checkout `ui/launch.py` runs the sources in `ui/` with Bun instead, and `$MINIMAL_UI` names another program to run.
 
 **History.** Stored in one provider-neutral format shaped like the Anthropic Messages API (see `providers/base.py`). Each provider converts it to its own API on every request. When a provider must replay its own replies exactly (Gemini's thought signatures), it keeps that data in the message's `provider_data`; other providers ignore it. Besides text and tool blocks it holds `image` blocks (in user messages and tool results: `read` returns a PNG, JPEG, GIF or WebP file as one) and `thinking` blocks (the model's reasoning, where a provider shows it). Assistant messages also record the request's token `usage` when the provider reports it, which is where the status line's context size comes from. Requests to Anthropic use prompt caching, so the unchanged start of the history is not paid for again.
 
@@ -38,10 +43,12 @@ src/minimal/         packages from the bottom up; each imports only from the one
     openai.py        OpenAI-compatible servers via the Chat Completions API
   bundled/           first-party extensions shipped inside minimal, loaded like any other (marketplace_tools: ext_search, ext_install, ext_publish)
   extensions/
-    registry.py      internal Registry, Tool, Command, WidgetSpec: tools, commands, providers, hooks, widgets, themes, logo
+    registry.py      internal Registry, Tool, Command, PanelSpec: tools, commands, providers, hooks, panels, themes, logo
     facade.py        Extension: what an extension's register(minimal) receives (decorators, declare_settings)
+    components.py    the components of panels and views (minimal.api.ui)
+    palette.py       the colours of a theme, those left out derived from the others
     metadata.py      reads docstring, __version__, __api__ and __dependencies__ without running the code; API version checks
-    loader.py        finds extension files and package folders, imports them and calls their register(minimal)
+    loader.py        finds extension files and package folders (their ui.tsx too), imports them and calls their register(minimal)
     audit.py         static scan of extension source for /trust: what a file can do
     marketplace.py   git-based marketplaces: list, search, install, publish, `minimal ext check` (~/.minimal/marketplace cache)
   tools/
@@ -54,7 +61,7 @@ src/minimal/         packages from the bottom up; each imports only from the one
   core/
     agent.py         agent loop (model → tools → model …)
     app.py           App: runtime state, settings, provider switching, system prompt, one user turn, extension reload, Frontend
-    host.py          Host: what the terminal UI drives minimal with
+    host.py          Host: what the bridge drives minimal with
     layout.py        the UI layout and key map: what extensions registered plus the user's ui.* settings
     context.py       Context and UI: the ctx extensions receive
     permissions.py   permission rules: allow/deny matching for tool calls
@@ -69,12 +76,31 @@ src/minimal/         packages from the bottom up; each imports only from the one
     paste.py         pictures pasted or dropped into the prompt
     setup.py         onboarding wizard: provider, login or API key, model
     export.py        /copy and /export: assistant texts, the session as Markdown, the clipboard tools
-    tui/             the Textual terminal UI: app (MinimalTui, run_tui), composer (prompt, history, completion), palette, widgets, dialogs, markdown, theme
+    launch.py        starts the interface and gives the terminal back when it ends
+    protocol.py      the messages between minimal and the interface
+    bridge.py        Bridge: serves an App to the interface (turns, dialogs, panels, transcript)
+    view.py          what the transcript shows of a tool call, and components as messages
+    completion.py    what the prompt offers to complete
+    ext_browse.py, ext_settings.py   what /ext lists, /ext settings
+    notify.py        ui.notify: the bell and OSC 9
   cli.py             option parsing, entry point, `minimal ext check`
   api.py             the only module extensions import from: Extension, Context, event types, glyphs, …
 extensions/
   example.py         example extension (tool, command, guardrail with a setting, prompt note, sidebar panel, key)
-scripts/logo.py      standalone image -> header-logo extension converter (`uv run scripts/logo.py IMAGE`; not in the wheel)
+ui/                  the interface (TypeScript)
+  src/main.tsx       starts it, and what each message does
+  src/app.tsx        the screen: areas.tsx, transcript.tsx, composer.tsx, dialog.tsx
+  src/store.ts       the state it was sent; keys.ts who gets a key; connection.ts the socket
+  src/kit.tsx        colours, styled text, frames, highlighting
+  src/node.tsx       draws the components of extensions
+  src/extensions.ts  loads their ui.tsx
+  src/api.tsx        what a ui.tsx imports as minimal/ui
+  src/protocol.gen.ts  generated from ui/protocol.py
+  package/           the Python package mnml-agent-ui
+scripts/
+  logo.py            standalone image -> header-logo extension converter (`uv run scripts/logo.py IMAGE`; not in the wheel)
+  gen_protocol.py    writes ui/src/protocol.gen.ts
+  build_ui.py        compiles the interface and builds the wheels of mnml-agent-ui
 tests/               unittest suite (see Development)
 ```
 

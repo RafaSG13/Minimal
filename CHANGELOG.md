@@ -2,8 +2,38 @@
 
 ## Unreleased
 
+### Breaking
+
+- The terminal interface is a new program, written with React on OpenTUI, and Textual is gone. It comes with
+  `mnml-agent` as the package `mnml-agent-ui`, compiled for macOS 13 or later and Linux with glibc 2.28 or later, on ARM
+  and x86-64. There is nothing to do on those. On other systems (Alpine, for one) 2.0 does not install: stay on 1.x.
+  From a checkout, run `npm install` in `ui/` once.
+- Extension API 3.0. An extension that declares `__api__ = "2"` is not loaded until a version for 3 is installed: update
+  the ones from the marketplace with `/ext`. In your own, set `__api__ = "3"`; that is all most of them need. What was
+  removed, and what to use instead:
+  - `register_widget`: `register_panel` or the new `@minimal.panel`, which may return components (tables, buttons,
+    charts…), or a React component in a `ui.tsx`.
+  - `ctx.ui.screen`: `ctx.ui.view`.
+  - `ctx.widget`, `ctx.focus_widget` and `ctx.focus_composer`: keep the data in the extension and call
+    `ctx.invalidate()`. Only a view takes the keyboard.
+  - `register_css` and `CssSpec`: `register_theme` for colours. `CSS_VARIABLES`: `THEME_COLORS`.
+  - `logo_content`: `register_logo`, or a panel in the new area `header`.
+  - Textual's `Content` in panels, status segments, renderers and `ctx.ui.overlay`: styled text or a component.
+  - Renderers of `fence:<language>` are called once, when the text is finished, and no longer while it streams.
+  See "Moving from API 2 to 3" in docs/extensions.md.
+- The setting `ui.css` was removed, and with it every way to restyle the interface with CSS. Delete it from
+  `~/.minimal/settings.json`, where it is now reported as unknown. Use a theme for colours, and `/ui`, `ui.density` and
+  `ui.widgets` for the layout.
+
 ### Added
 
+- Components for panels, in `minimal.api.ui`: `column`, `row`, `text`, `progress`, `chart`, `table`, `button`, `grid`,
+  `markdown`, `code` and `diff`. Buttons and grids call Python when clicked, also while a turn runs.
+- Extensions can draw with React: a folder with a `ui.tsx`, whose components `minimal.component(name, props, on_event)`
+  puts in a panel or a view. `/reload` loads a changed one without a restart, and `/trust` and the scan before a global
+  install cover `.ts` and `.tsx` files.
+- `ctx.ui.view(render, title)` fills the screen with a panel's content until Esc.
+- The panel area `header`, at the start of the conversation in the place of the logo.
 - `minimal -p "prompt"` runs one prompt without the interface and prints the answer, for scripts and CI. Input piped to
   it is added to the prompt, and `--output json` prints the result, the error, what was denied, the session id and the
   usage. Nobody can approve anything there, so a tool call that would ask is refused unless a rule of
@@ -19,6 +49,13 @@
 
 ### Changed
 
+- `Ctrl+P` lists the slash commands, with a filter. Themes are in `/theme`.
+- `/ext` shows everything a marketplace has in one list to tick, with a filter and the details of the highlighted item
+  beside it.
+- Questions and permission requests open in the place of the prompt, so the conversation stays in view.
+- In a terminal under 100 columns the sidebars are hidden until you press `Ctrl+B`.
+- Calls to `read`, `grep` and `glob` take one line; click one to see its result.
+- The title of a panel is drawn on a frame around it.
 - A message sent while a turn runs reaches the model with the next tool results, so you can correct it without
   interrupting. If no tool runs any more it is sent when the turn ends, as before. Messages that extensions queue with
   `ctx.queue_user_message` still wait for the end of the turn.
@@ -36,6 +73,10 @@
   before. It is still left out after a change of the system prompt, the tools or the earlier messages (a mode, a
   `/reload`, a compaction), because the newest models reject it then.
 - `temperature` is no longer sent to the Claude models that refuse it.
+
+### Removed
+
+- The dependency on `textual`, and `minimal.ui.tui`.
 
 ## 1.1.1
 

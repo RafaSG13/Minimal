@@ -304,11 +304,12 @@ def logo_cells(spec: LogoSpec) -> list[list[tuple[str, str, str]]]:
     art = list(spec.art)
     if len(art) % 2:
         art.append("." * len(art[0]))
+    colors = {key: wire_style(color) for key, color in spec.colors.items()}
     rows = []
     for upper, lower in zip(art[0::2], art[1::2]):
         row = []
         for a, b in zip(upper, lower):
-            top, bottom = spec.colors.get(a), spec.colors.get(b)
+            top, bottom = colors.get(a), colors.get(b)
             if top is None:
                 row.append((glyphs.LOWER_HALF, bottom, "") if bottom is not None else (" ", "", ""))
             else:

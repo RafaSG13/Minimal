@@ -80,7 +80,7 @@ function Header() {
     <box flexShrink={0} alignItems={align[header.align]}>
       {header.logo ? (
         <>
-          {header.logo.map((row, y) => <text key={y} wrapMode="none">{row.map(([char, fg, bg], x) => <span key={x} fg={fg || undefined} bg={bg || undefined}>{char}</span>)}</text>)}
+          {header.logo.map((row, y) => <text key={y} wrapMode="none">{row.map(([char, fg, bg], x) => <span key={x} fg={fg ? color(fg) : undefined} bg={bg ? color(bg) : undefined}>{char}</span>)}</text>)}
           <text fg={color("dim")}>v{header.version}</text>
         </>
       ) : (

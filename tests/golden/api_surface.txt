@@ -357,7 +357,7 @@ UsageTotals.cache_read_tokens: int = 0
 UsageTotals.cache_write_tokens: int = 0
 UsageTotals.requests: int = 0
 UsageTotals.by_model: Mapping[str, UsageTotals] = <factory>
-WIDGET_AREAS = ('top', 'bottom', 'sidebar', 'left', 'footer')
+WIDGET_AREAS = ('header', 'top', 'bottom', 'sidebar', 'left', 'footer')
 __version__ str
 glob_regex def(pattern: 'str') -> 're.Pattern[str]'
 glyphs module minimal.glyphs

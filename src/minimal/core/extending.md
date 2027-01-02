@@ -1,15 +1,15 @@
 # Extending minimal
 
-An extension is one Python file, or a folder with an `__init__.py` (one extension that may hold helper modules),
-defining `register(minimal)`. `minimal` is an `Extension` and every `ctx` is a `Context`: their docstrings are the
-reference, in the two files the system prompt names. Import only from `minimal.api`; never import other minimal modules,
-they move between releases.
+An extension is one Python file, or a folder with an `__init__.py` (one extension that may hold helper modules and a
+`ui.tsx`), defining `register(minimal)`. `minimal` is an `Extension` and every `ctx` is a `Context`: their docstrings
+are the reference, in the two files the system prompt names. Import only from `minimal.api`; never import other minimal
+modules, they move between releases.
 
 Start the file with a docstring (its first line describes the extension) and set `__version__ = "1.0"` and `__api__`,
 the major version of the minimal API it is written for (the system prompt says which). Without `__api__`, minimal does
 not load the file.
 
-Save it as `<name>.py` in the global or the project extensions folder. Themes, tools and UI widgets go in the `themes/`,
+Save it as `<name>.py` in the global or the project extensions folder. Themes, tools and panels go in the `themes/`,
 `tools/` or `widgets/` subfolder, as the marketplace groups them.
 
 After writing or editing an extension, call `reload_extensions` and fix any reported errors.
@@ -67,28 +67,76 @@ def register(minimal):
 
 ## The terminal UI
 
-- `minimal.register_panel(name, render, area="sidebar", live=None, interval=0)` adds a panel of styled text; prefer it to
-  a widget. `render(ctx)` returns `None` to hide it, a str, or a list of lines, each a str or a list of str and
-  `(text, style)` pieces, where style is space-separated names from `minimal.api.STYLES` such as `"bold muted"`.
-  `live(ctx, event)` gets event kind `start`, `tool_call`, `tool_result` or `end`; `interval > 0` redraws every so many
-  seconds.
-- `minimal.register_widget(name, create, area)` adds a Textual widget: `create(ctx)` returns it, for area `top`, `bottom`
-  or `sidebar`, styled with its `DEFAULT_CSS`. Its optional `refresh_state(ctx)` is called after every turn and
-  `refresh_live(ctx, event)` during one (kinds `start`, `tool_call`, `tool_result`).
+- `@minimal.panel(area="sidebar", title=None, live=None, interval=0)` on `render(ctx)` adds a panel; areas: `header`
+  (replaces the logo), `top`, `bottom`, `sidebar`, `left`, `footer`. It returns `None` to hide it, a component, a str,
+  or a list of lines, each a str or a list of str and `(text, style)` pieces, where style is space-separated names from
+  `minimal.api.STYLES` such as `"bold muted"`. It is drawn again after every turn and command, on `ctx.invalidate()` and
+  every `interval` seconds; it must not block. `live(ctx, event)` gets event kind `start`, `tool_call`, `tool_result` or
+  `end`.
+- Components, from `minimal.api import ui`: `ui.column(*children)`, `row(*children)`, `text(styled)`,
+  `progress(value, total, label)`, `chart(values, label)`, `table(rows, header=False)`, `button(label, on_click)`,
+  `grid(cells, columns, on_click)`, `markdown(source)`, `code(source, path)`, `diff(unified, path)`. A click calls
+  `on_click(ctx)` (`grid`: `on_click(ctx, index)`) on its own thread, which may block, then the panel is drawn again.
+- `ctx.ui.view(render, title, interval=0)` fills the screen with the same until Esc; call it from a command.
+- Only for what those cannot draw: a React component, as in "Drawing with React" below.
 - `minimal.register_status(name, render, side="right")` adds a status-line segment: `render(ctx)` returns `None`, a str or
   a list of str and `(text, style)` pieces.
 - `minimal.register_renderer(kind, render)` draws `fence:<language>` code blocks, `blockquote:alert` GitHub alerts or
-  `tool:<name>` tool-call bodies: `render(ctx, block)` returns lines like a panel, or `None` for the default drawing.
+  `tool:<name>` tool-call bodies: `render(ctx, block)` returns what a panel may, without anything to click, or `None`
+  for the default drawing.
 - `minimal.register_theme(name, dark=..., background=..., foreground=..., accent=..., **more)` adds a colour theme
   (`#rrggbb` colours) the user picks with `/theme`.
 - `minimal.register_logo(art, colors, align="center")` replaces the welcome wordmark with pixel art, aligned `left`,
   `center` or `right`. `art` is a list of equal-length strings, one character per pixel (`" "` or `"."` transparent), two
   pixel rows per terminal row; `colors` maps every other character to `#rrggbb` or a theme variable such as `$accent`.
 
+### Drawing with React
+
+The extension must be a folder with a `ui.tsx` next to `__init__.py`. Python keeps the data and decides; `ui.tsx` only
+draws. `minimal.component(name, props, on_event)` is the component `ui.tsx` exports as `name`, to return from a panel or
+a view; `props` are JSON values, and `on_event(ctx, value)` runs when the component calls `send(value)`.
+
+```python
+"""A counter in the sidebar."""
+__version__ = "1.0"
+__api__ = "3"
+
+
+def register(minimal):
+    count = 0
+
+    def add(ctx, step):
+        nonlocal count
+        count += step
+
+    minimal.register_panel("counter", lambda ctx: minimal.component("Counter", {"count": count}, add))
+```
+
+```tsx
+import { Button, type Drawn, useColors } from "minimal/ui"
+
+export function Counter({ count, send }: Drawn<{ count: number }>) {
+  const color = useColors()
+  return (
+    <box>
+      <text fg={color("accent")}>{`count ${count}`}</text>
+      <Button label="add one" press={() => send(1)} />
+    </box>
+  )
+}
+```
+
+- Import only `react`, `minimal/ui` and the folder's own `.ts`/`.tsx` files. Draw with OpenTUI's `<box>` (flexbox),
+  `<text>`, `<span>` (inside `<text>`), `<scrollbox>` and `<input>`; no HTML elements, and text only inside `<text>`.
+- `minimal/ui` has `Button`, `Card`, `Lines`, `Pieces`, `Source`, `Spinner`, `useColors` (theme colours by name),
+  `useClock(fps)`, `useSyntax`, `useKeys(handler)` and `isKey(key, "ctrl+x")`. Props also include `width`, and in a view
+  `height` and `close(value)`, which `ctx.ui.view` returns. Only a view gets keys.
+- Problems of `ui.tsx` show in the user's transcript, not in the result of `reload_extensions`.
+
 ## What `ctx` does
 
 - `ctx.ui.ask/choose/choose_many/ask_text` question the user; `ctx.notify(text, kind="info"|"warning"|"error")` shows a
-  notice; `ctx.widget(name)` is the widget shown for `register_widget(name, ...)`.
+  notice.
 - `ctx.complete(messages)` makes one model request. `ctx.run_agent(prompt)` runs a nested agent loop (keywords `name`,
   `system`, `tools`, `model`, `provider`, `max_turns`); `ctx.run_agent_result` returns an `AgentResult` instead of raising.
   `ctx.agents()` lists the agents and `ctx.cancel_agent(id)` stops one.

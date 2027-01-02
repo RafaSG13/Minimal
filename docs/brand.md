@@ -6,7 +6,7 @@ Always lowercase `minimal`, also at the start of a sentence. The PyPI package is
 
 ## Logo
 
-The wordmark is `─●─  m i n i m a l ▌  ─●─`: two nodes, the name in spaced letters, a block cursor. Its source of truth is `HEADER_NODE` and `CURSOR` in `src/minimal/glyphs.py` and `_wordmark()` in `src/minimal/ui/tui/widgets.py`; the terminal UI draws it, and the SVGs in `assets/brand/` redraw it with geometry so it does not depend on a font.
+The wordmark is `─●─  m i n i m a l ▌  ─●─`: two nodes, the name in spaced letters, a block cursor. Its source of truth is `Header` in `ui/src/transcript.tsx`; the terminal UI draws it, and the SVGs in `assets/brand/` redraw it with geometry so it does not depend on a font.
 
 The monogram `─●▌` is for squares and for anything under about 200 px (avatars, favicons).
 

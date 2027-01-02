@@ -81,7 +81,7 @@ minimal -e extensions/example.py # load an extension file or folder (repeatable)
 minimal --setup                  # change the default provider, login/key or model
 ```
 
-Inside: `/` lists commands, `@` attaches a file, `Esc` interrupts the turn, `Ctrl+P` opens the palette. Everything else is in [Using minimal](https://github.com/RafaSG13/Minimal/blob/main/docs/usage.md).
+Inside: `/` lists commands, `@` attaches a file, `Esc` interrupts the turn, `Ctrl+P` lists the commands. Everything else is in [Using minimal](https://github.com/RafaSG13/Minimal/blob/main/docs/usage.md).
 
 ## Providers
 
@@ -101,7 +101,7 @@ A Claude Pro/Max subscription works through the marketplace item `claude_subscri
 from datetime import datetime
 
 __version__ = "1.0"
-__api__ = "2"
+__api__ = "3"
 
 
 def register(minimal):
@@ -124,7 +124,7 @@ def register(minimal):
     minimal.append_system_prompt("Always reply in the user's language.")
 ```
 
-`register(minimal)` can add tools, commands, providers, hooks, widgets, themes and the header logo. Install ready-made ones with `/ext` from the [marketplace](https://github.com/RafaSG13/minimal-marketplace); the whole API is in [docs/extensions.md](https://github.com/RafaSG13/Minimal/blob/main/docs/extensions.md).
+`register(minimal)` can add tools, commands, providers, hooks, panels, themes and the header logo. Panels are Python too: text, tables, charts, buttons. For anything else, a folder with a `ui.tsx` draws with React. Install ready-made ones with `/ext` from the [marketplace](https://github.com/RafaSG13/minimal-marketplace); the whole API is in [docs/extensions.md](https://github.com/RafaSG13/Minimal/blob/main/docs/extensions.md).
 
 ## Documentation
 

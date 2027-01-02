@@ -14,7 +14,7 @@ How to read it:
 | What | State |
 | --- | --- |
 | PyPI `mnml-agent` | **1.1.1** (2027-01-01), extension API 2.6 |
-| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7; then fixes only. 2.0 is built on `v2` |
+| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7; then fixes only. 2.0 (API 3.0) is on `v2` |
 | `minimal-marketplace` `main` | 69 items: `extensions/` 28, `tools/` 12, `widgets/` 11, `themes/` 18 (mkt#67). Own test harness (`tests/`, `scripts/check_items.py`); the Check workflow runs `ext check`, the gate and the tests against minimal `main` |
 | Install | `uv tool install mnml-agent`, or `brew install rafasg13/tap/minimal` (Anthropic provider only) |
 | CI | One ubuntu/Python 3.12 job per PR and push to `main`; ubuntu+macOS × 3.13 on tags, daily and on demand |
@@ -252,19 +252,25 @@ Rules that do not change:
 - **One Python file is still an extension.** `ui.tsx` is optional, for what the Python components cannot draw.
 - **It extends itself.** The model can write either kind and see it after a reload, without a restart.
 
-| Step | What | Done when |
+| Step | What | State |
 | --- | --- | --- |
-| H1 | Protocol: `ui/protocol.py`, one definition, TypeScript types generated from it | `tests/test_protocol.py` fails when the generated file is stale |
-| H2 | `ui/bridge.py`: the core served over the protocol; `ui/launch.py` starts the interface and shares the terminal with it | tests drive it with a fake interface |
-| H3 | `ui/`: transcript, composer, dialogs, status line, panels, themes, logo | the real core and the real interface in a terminal |
-| H4 | API 3.0: components described from Python (`table`, `progress`, `button`, `chart`, …); removed: `register_widget`, `register_css`, `ctx.ui.screen`, `logo_content`, `ui.css` | golden surface; `REMOVED` says what to use instead |
-| H5 | `ui.tsx` in an extension folder: loaded, reloaded, and covered by the `/trust` digest and the install scan | a change to a trusted `.tsx` asks again |
-| H6 | Textual removed | no import, no dependency |
-| H7 | Marketplace: `agent_monitor`, `logo`, `transcript_minimap`, `style_pack` rewritten; the other 65 items checked on 2.0; TypeScript checked in CI | the marketplace's tests against `v2` |
-| H8 | `mnml-agent-ui`: one wheel per platform with the compiled interface; Homebrew formula | installs on macOS and Linux without Bun or Node |
-| H9 | Docs, `core/extending.md`, `creator`, demos | |
+| H1 | Protocol: `ui/protocol.py`, one definition, TypeScript types generated from it | Done: a test fails when the generated file is stale |
+| H2 | `ui/bridge.py`: the core served over the protocol; `ui/launch.py` starts the interface and shares the terminal with it | Done |
+| H3 | `ui/`: transcript, composer, dialogs, status line, panels, themes, logo | Done |
+| H4 | API 3.0: components described from Python (`minimal.api.ui`), the area `header`, `ctx.ui.view`; removed: `register_widget`, `register_css`, `ctx.ui.screen`, `logo_content`, `ui.css` | Done |
+| H5 | `ui.tsx` in an extension folder: loaded, reloaded, and covered by the `/trust` digest and the install scan | Done: `tests/test_interfaces.py` |
+| H6 | Textual removed; its 310 tests ported to the bridge or dropped | Done |
+| H7 | Marketplace: `agent_monitor`, `logo` and `transcript_minimap` rewritten, `style_pack` retired, the other 65 items only declare API 3; `ui.tsx` type-checked in CI | Done |
+| H8 | `mnml-agent-ui`: one wheel per platform with the compiled interface | Built and used in a terminal by CI on Linux; not published (RELEASING.md, "The interface") |
+| H9 | Docs, `core/extending.md`, `creator` | In progress; the demos (`assets/demos`) still show 1.x |
 
-Risks: the compiled interface weighs about 150 MB (73 MB compressed), and PyPI allows 10 GB per project, hence its own package, published only when it changes. OpenTUI is at 0.9: its version is pinned. `/trust` hashes only `*.py` today, so H5 comes before any `.tsx` is loaded.
+Measured on an M-series Mac with a scripted model: 220 ms to the first paint (Textual: 275 ms) and 105 MB of memory (Textual: 52 MB).
+
+Left before 2.0: use it daily for a while; the live-API test that 1.2.0 also needs; the demos; the PyPI publisher of `mnml-agent-ui`; `--no-sources` in the Homebrew formula.
+
+Ideas for after it: packs that replace the parts of the interface itself (the card of a tool, the prompt), with the cards and colours of the first prototype as one of them; the characters that changed inside a line of a diff; fences drawn while the text streams.
+
+Risks: a release of the interface is 315 MB in four wheels and PyPI allows 10 GB per project (about 30 releases), hence its own package, published only when it changes. OpenTUI is at 0.9: its version is pinned. There is no wheel for Alpine (musl).
 
 ### After 2.0 — Automation and structure (proposed, was 1.3.0)
 

@@ -33,6 +33,15 @@ git commit -am "…" && git push -u origin <branch>
 
 Merge that PR **before** the minimal PR. Minimal's CI and `release.yml` both test against marketplace `main`.
 
+## The interface (only if `ui/` changed)
+
+The terminal interface is a package of its own, `mnml-agent-ui` (`ui/package`), with a wheel per platform. `mnml-agent` depends on it, so publish it **first**.
+
+- Its version is `MAJOR.MINOR`. `MAJOR` is `VERSION` of `src/minimal/ui/protocol.py`: bump both, and the requirement in `pyproject.toml`, when a message changes (a test compares the three). Anything else bumps `MINOR`.
+- `python scripts/build_ui.py` builds the four wheels on any machine (`npm install` in `ui/` first); `scripts/smoke_ui.py` uses an installed minimal in a terminal.
+- Publish from `main`: `git tag ui-vX.Y && git push origin ui-vX.Y`. `release-ui.yml` builds the wheels, uses each one on its own platform and uploads them. `gh workflow run release-ui.yml` does the same without uploading.
+- Once, before the first release: on PyPI, add a pending trusted publisher for the project `mnml-agent-ui` (repository `RafaSG13/Minimal`, workflow `release-ui.yml`, environment `pypi`); in the Homebrew formula, add `--no-sources` to `uv pip install`, or it would take the interface from the source tree, where it is not compiled.
+
 ## 2. Prepare minimal
 
 ```bash

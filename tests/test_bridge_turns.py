@@ -493,6 +493,8 @@ class ToolViewTest(unittest.TestCase):
         up, low, red, green = glyphs.UPPER_HALF, glyphs.LOWER_HALF, "#ff0000", "#00ff00"
         blank = (" ", "", "")
         self.assertEqual([[(up, red, red), (up, green, ""), (low, green, "")], [(up, green, ""), blank, blank]], cells)
+        [[themed]] = view.logo_cells(LogoSpec(["a", "b"], {"a": "$accent", "b": "$border-muted"}))
+        self.assertEqual((up, "accent", "border"), themed)  # names of the theme, which the interface paints
 
 
 if __name__ == "__main__":

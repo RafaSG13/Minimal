@@ -16,12 +16,12 @@ const ATTRIBUTES: Record<string, number> = {
 }
 const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
-/** The colour of each name of the theme. */
+/** The colour of each name of the theme; a `#rrggbb` is itself. */
 export function useColors() {
   const theme = useStore((s) => s.theme)
   return useMemo(() => {
     const colors: Record<string, string> = theme?.colors ?? BARE
-    return (name: string) => colors[name] ?? colors.foreground ?? BARE.foreground
+    return (name: string) => (name.startsWith("#") ? name : (colors[name] ?? colors.foreground ?? BARE.foreground))
   }, [theme])
 }
 
@@ -33,7 +33,7 @@ export function Pieces({ line }: { line: Styled }) {
     let attributes = 0
     for (const token of style.split(" ")) {
       if (token in ATTRIBUTES) attributes |= ATTRIBUTES[token]!
-      else if (token) fg = token.startsWith("#") ? token : color(token)
+      else if (token) fg = color(token)
     }
     return <span key={i} fg={fg} attributes={attributes}>{text}</span>
   })
