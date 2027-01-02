@@ -422,6 +422,7 @@ class LiveTranscriptTest(ComposerTestBase):
             self.assertEqual(str(block.render()), "▸ Thinking · 3 words")
             answer.set()
             await self.wait_until(pilot, lambda: not app.busy)
+            await pilot.pause()  # the click goes to where the block is once the answer is laid out
             await pilot.click(ThinkingBlock)
             self.assertIn("Compare both orders.", str(block.render()))
             self.assertEqual(self.kinds(app), ["ThinkingBlock", "TranscriptMarkdown"])
