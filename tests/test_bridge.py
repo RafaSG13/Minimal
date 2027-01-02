@@ -127,12 +127,12 @@ class BridgeTest(BridgeBase):
         ui.run("/tools")
         self.assertIn("bash", ui.blocks()[-1]["text"])
         ui.send("submit", text="go")
-        ui.until("submitted", text="go")
+        ui.until("activity", busy=True)
         ui.send("submit", text="/tools")
         self.assertIn("commands wait", ui.until("notice", kind="warning")["text"])
+        ui.until("draft", text="/tools", how="replace")  # it goes back to the prompt
         release.set()
         ui.idle()
-        self.assertNotIn({"type": "submitted", "text": "/tools"}, ui.seen[-4:])
 
     def test_a_terminal_command_gets_the_terminal_and_gives_it_back(self) -> None:
         self.extension(
@@ -220,7 +220,7 @@ class BridgeTest(BridgeBase):
         self.assertEqual(["a", "b"], [b["action"] for b in tree["children"][2]["children"]])
         self.assertEqual([[["x", ""]], [["y", "code"]]], tree["children"][3]["cells"])
         ui.send("submit", text="go")
-        ui.until("submitted", text="go")
+        ui.until("activity", busy=True)
         ui.send("action", panel="p", action="b", value=None)
         ui.send("action", panel="p", action="grid", value=1)
         ui.send("action", panel="p", action="boom", value=None)
@@ -273,6 +273,77 @@ class BridgeTest(BridgeBase):
         ):
             with self.subTest(source):
                 self.assertEqual(kinds, [block and block["kind"] for _, block in view.split_markdown(source)])
+
+    def test_interrupted_calls_do_not_keep_running_on_the_screen(self) -> None:
+        self.extension(
+            "import threading\n"
+            "def register(minimal):\n"
+            "    minimal.register_tool('wait', lambda input, ctx: [ctx.check_cancelled() for _ in iter(lambda: threading.Event().wait(0.01), 1)],"
+            " read_only=True)\n"
+        )
+        ui = self.start(lambda _: [call("1", "wait"), call("2", "wait")])
+        ui.send("submit", text="go")
+        for _ in range(2):
+            ui.until("block.put")
+        while sum(b["kind"] == "tool" for b in ui.blocks()) < 2:
+            ui.until("block.put")
+        ui.send("key", id="interrupt")
+        ui.idle()
+        self.assertEqual(["error", "error"], [b["state"] for b in ui.blocks() if b["kind"] == "tool"])
+
+    def test_a_dropped_answer_does_not_keep_its_place_in_the_transcript(self) -> None:
+        def fails(on_text: Any) -> list[dict]:
+            on_text("half")
+            raise RuntimeError("down")
+
+        ui = self.start(fails, says("whole"))
+        ui.run("one")
+        ui.run("two")
+        self.app.context.transcript.scroll_to(1)
+        whole = next(b for b in ui.blocks() if b.get("text") == "whole")
+        ui.until("scroll.to", id=whole["id"])
+
+    def test_a_tool_renderer_may_return_a_component_but_nothing_to_click(self) -> None:
+        (self.cwd / "a.txt").write_text("x\n")
+        self.extension(
+            "from minimal.api import ui\n"
+            "def register(minimal):\n"
+            "    minimal.register_renderer('tool:read', lambda ctx, b: ui.progress(1, 2) if b['result'] else None)\n"
+            "    minimal.register_renderer('tool:glob', lambda ctx, b: ui.button('x', print))\n"
+        )
+        ui = self.start(lambda _: [call("1", "read", path="a.txt"), call("2", "glob", pattern="*")], says("ok"))
+        ui.run("go")
+        read, glob = (b for b in ui.blocks() if b["kind"] == "tool")
+        self.assertEqual({"kind": "drawn", "node": {"kind": "progress", "value": 0.5, "label": "", "style": "accent"}}, read["body"])
+        self.assertNotIn("quiet", read)
+        self.assertTrue(glob["quiet"])
+        self.assertTrue(any("only a panel or a view" in b["text"] for b in ui.blocks() if b["kind"] == "error"))
+
+    def test_a_panel_gone_after_a_reload_is_taken_off_the_screen(self) -> None:
+        source = "def register(minimal):\n    minimal.register_panel('p', lambda ctx: {})\n"
+        self.extension(source.format("'old'"))
+        ui = self.start()
+        self.extension(source.format("None"))
+        ui.run("/reload")
+        self.assertIsNone([m for m in ui.seen if m["type"] == "panel"][-1]["content"])
+
+    def test_the_palette_runs_a_command_or_goes_on_writing_it(self) -> None:
+        self.extension(
+            "def register(minimal):\n"
+            "    minimal.register_command('greet', lambda args, ctx: print('hello'), 'say hello')\n"
+            "    minimal.register_command('say', lambda args, ctx: None, 'say it: /say <text>')\n"
+        )
+        ui = self.start()
+        ui.send("key", id="palette")
+        dialog = ui.until("dialog.open", kind="pick")
+        self.assertIn({"value": "greet", "label": "/greet", "detail": "say hello"}, dialog["options"])
+        ui.send("dialog.answer", id=dialog["id"], value="greet")
+        ui.until("activity", busy=True)
+        ui.idle()
+        self.assertIn("hello", ui.blocks()[-1]["text"])
+        ui.send("key", id="palette")
+        ui.send("dialog.answer", id=ui.until("dialog.open", kind="pick")["id"], value="say")
+        ui.until("draft", text="/say ", how="replace")
 
     def test_every_question_of_ctx_ui_comes_back_with_its_answer(self) -> None:
         self.extension(

@@ -61,7 +61,7 @@ class Placed:
         seq: Registration sequence, breaking ties of ``order``.
         title: The heading drawn above a panel (the user's ``ui.widgets`` ``title`` over the extension's); ``None`` or
             ``""`` for none. Always ``None`` for a status segment.
-        collapsible: Whether a click or Enter on the heading collapses it (the extension's ``collapsible``).
+        collapsible: Whether a click on the heading collapses it (the extension's ``collapsible``).
         collapsed: Whether it starts collapsed to its heading (the user's ``collapsed``).
         height: Rows the user gave it (``ui.widgets`` ``height``); ``None`` keeps the panel's own height. API 2.4.
     """

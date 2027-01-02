@@ -355,7 +355,7 @@ class PanelSpec:
         order: The panels of an area go by ``order``, lower first (API 2.3).
         title: A heading line drawn above the panel's lines (API 2.3); ``None`` for none. ``ui.widgets.<name>.title``
             overrides it, ``""`` hides it.
-        collapsible: A click or Enter on the heading collapses the panel to it (API 2.3); needs a title.
+        collapsible: A click on the heading collapses the panel to it (API 2.3); needs a title.
     """
 
     name: str
@@ -767,6 +767,7 @@ class Registry:
         renderers: Transcript block renderers, by kind (``fence:<language>``, ``blockquote:alert``, ``tool:<name>``).
         keybindings: Global keys extensions bound, by key (API 2.3).
         css: Stylesheets extensions added for the terminal UI, by ``<extension id>:<name>`` (API 2.3).
+        interfaces: The TypeScript files of the extensions that have a ``ui.tsx``, by extension id (API 3.0).
         declared_settings: What each extension declared with ``declare_settings``, by extension id (API 2.3).
         problems: Non-fatal problems extensions reported with ``Extension.report_problem`` during the last load, as
             ``"<extension id>: <text>"`` (API 2.4).
@@ -787,6 +788,7 @@ class Registry:
         self.logo: LogoSpec | None = None
         self.panels: dict[str, PanelSpec] = {}
         self.renderers: dict[str, RendererSpec] = {}
+        self.interfaces: dict[str, dict[str, bytes]] = {}
         self._handlers: dict[str, list[EventHandler]] = {}
         self.keybindings: dict[str, KeybindingSpec] = {}
         self.declared_settings: dict[str, SettingsSpec] = {}
@@ -815,6 +817,7 @@ class Registry:
         self.logo = None
         self.panels.clear()
         self.renderers.clear()
+        self.interfaces.clear()
         self.keybindings.clear()
         self.declared_settings.clear()
         self.problems.clear()
@@ -962,7 +965,7 @@ class Registry:
         ``area`` is one of :data:`WIDGET_AREAS`; ``order`` stacks the panels of an area, lower first.
 
         ``title`` (API 2.3) draws a heading line above the panel's lines, muted and bold, in every theme;
-        ``ui.widgets.<name>.title`` overrides it and an empty one hides it. With ``collapsible``, a click or Enter on the
+        ``ui.widgets.<name>.title`` overrides it and an empty one hides it. With ``collapsible``, a click on the
         heading collapses the panel to it, and ``ui.widgets.<name>.collapsed`` (``/ui collapse|expand``) does too.
         A panel that renders nothing hides its heading as well.
 

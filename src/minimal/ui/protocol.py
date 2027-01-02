@@ -57,12 +57,14 @@ class ThinkingBlock(TypedDict):
 
 
 class DiffBody(TypedDict):
-    """A unified diff. ``numbers``: whether its line numbers are those of the file."""
+    """A unified diff. ``numbers``: whether its line numbers are those of the file. ``total`` counts the lines before
+    the cut, without headers."""
 
     kind: Literal["diff"]
     diff: str
     path: str
     numbers: bool
+    total: int
 
 
 class CodeBody(TypedDict):
@@ -73,6 +75,15 @@ class CodeBody(TypedDict):
     path: str
     start: int
     total: int
+    note: NotRequired[str]
+    """What the tool said after the source."""
+
+
+class DrawnBody(TypedDict):
+    """What an extension drew for a tool call, other than lines."""
+
+    kind: Literal["drawn"]
+    node: Node
 
 
 class LinesBody(TypedDict):
@@ -92,7 +103,9 @@ class ToolBlock(TypedDict):
     name: str
     title: Styled
     state: Literal["writing", "running", "ok", "error"]
-    body: DiffBody | CodeBody | LinesBody | None
+    body: DiffBody | CodeBody | LinesBody | DrawnBody | None
+    quiet: NotRequired[bool]
+    """One line until the user opens it: a call that only looked."""
 
 
 class OutputBlock(TypedDict):
@@ -212,13 +225,49 @@ class MarkdownNode(TypedDict):
     text: str
 
 
+class ComponentNode(TypedDict):
+    """What the ``ui.tsx`` of ``extension`` exports as ``name``, with ``props``. What it sends is an :class:`Action`."""
+
+    kind: Literal["component"]
+    extension: str
+    name: str
+    props: dict[str, Any]
+    action: str | None
+
+
 class BoxNode(TypedDict):
     kind: Literal["row", "column"]
     children: list[Node]
 
 
-Node = LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | BoxNode
+Node = (
+    LinesNode
+    | ProgressNode
+    | ChartNode
+    | TableNode
+    | ButtonNode
+    | GridNode
+    | MarkdownNode
+    | CodeBody
+    | DiffBody
+    | ComponentNode
+    | BoxNode
+)
 """What a panel is made of."""
+
+
+class Module(TypedDict):
+    """The ``ui.tsx`` of an extension: a copy at ``path`` that changes name when it changes."""
+
+    id: str
+    path: str
+
+
+class Interfaces(TypedDict):
+    """Every ``ui.tsx`` there is to load."""
+
+    type: Literal["interfaces"]
+    modules: list[Module]
 
 
 class Panel(TypedDict):
@@ -272,12 +321,12 @@ class BlockAppend(TypedDict):
 
 
 class BlockParts(TypedDict):
-    """A finished text block with some of its parts drawn by extensions: Markdown, or the lines to show instead of it.
+    """A finished text block with some of its parts drawn by extensions: Markdown, or what to show instead of it.
     ``None``: all of it is Markdown again."""
 
     type: Literal["block.parts"]
     id: int
-    parts: list[str | list[Styled]] | None
+    parts: list[str | list[Styled] | Node] | None
 
 
 class BlockDone(TypedDict):
@@ -323,11 +372,12 @@ class DialogOpen(TypedDict):
 
     ``ask``: a bool. ``permission``: ``once``, ``session``, ``always`` or ``deny``. ``choose`` and ``pick``: an option's
     value. ``choose_many``: a list of values. ``text``: a string. ``overlay``: nothing; it shows ``lines``.
+    ``view``: what it was closed with; it shows the panel ``panel`` in the whole screen.
     """
 
     type: Literal["dialog.open"]
     id: int
-    kind: Literal["ask", "permission", "choose", "choose_many", "text", "pick", "overlay"]
+    kind: Literal["ask", "permission", "choose", "choose_many", "text", "pick", "overlay", "view"]
     title: str
     options: NotRequired[list[Option]]
     filter: NotRequired[bool]
@@ -335,6 +385,7 @@ class DialogOpen(TypedDict):
     follow: NotRequired[bool]
     """Report the highlighted row with :class:`DialogHighlight`."""
     lines: NotRequired[list[Styled]]
+    panel: NotRequired[str]
     rule: NotRequired[str | None]
     saved_in: NotRequired[str | None]
 
@@ -369,13 +420,6 @@ class Draft(TypedDict):
     type: Literal["draft"]
     text: str
     how: Literal["replace", "append", "insert"]
-
-
-class Submitted(TypedDict):
-    """The message the user sent was taken: empty the prompt."""
-
-    type: Literal["submitted"]
-    text: str
 
 
 class History(TypedDict):
@@ -431,6 +475,7 @@ ToInterface = (
     Theme
     | Header
     | Layout
+    | Interfaces
     | Panel
     | Status
     | Activity
@@ -447,7 +492,6 @@ ToInterface = (
     | DialogClose
     | Notice
     | Draft
-    | Submitted
     | History
     | Completions
     | Suspend
@@ -497,6 +541,13 @@ class Key(TypedDict):
 
     type: Literal["key"]
     id: str
+
+
+class Problem(TypedDict):
+    """The ``ui.tsx`` of an extension could not be loaded or drawn."""
+
+    type: Literal["problem"]
+    text: str
 
 
 class Width(TypedDict):
@@ -550,5 +601,5 @@ class Quit(TypedDict):
     type: Literal["quit"]
 
 
-FromInterface = Ready | Submit | DraftChanged | Complete | Key | Width | Action | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
+FromInterface = Ready | Submit | DraftChanged | Complete | Key | Width | Problem | Action | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
 """Every message the interface sends."""

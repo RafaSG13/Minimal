@@ -17,6 +17,7 @@ from unittest import mock
 from minimal import config
 from minimal.core.app import App
 from minimal.core.host import Host
+from minimal.core import session
 from minimal.core.session import Session
 from minimal.extensions import loader
 from minimal.extensions.registry import Registry
@@ -98,7 +99,7 @@ class Interface:
     def run(self, line: str) -> None:
         """Send ``line`` and wait until what it started ends."""
         self.send("submit", text=line)
-        self.until("submitted", text=line)
+        self.until("activity", busy=True)
         self.idle()
 
     def blocks(self) -> list[dict]:
@@ -131,6 +132,8 @@ class BridgeBase(unittest.TestCase):
         for target, name, value in (
             (config, "HOME_DIR", self.root / "home"),
             (config, "SETTINGS_FILE", self.root / "home" / "settings.json"),
+            (config, "TRUST_FILE", self.root / "home" / "trusted.json"),
+            (session, "SESSIONS_DIR", self.root / "home" / "sessions"),
             (loader, "GLOBAL_EXTENSIONS_DIR", self.root / "home" / "extensions"),
         ):
             patcher = mock.patch.object(target, name, value)

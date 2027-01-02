@@ -1,32 +1,23 @@
+"""Picture and thinking blocks outside the interface: the ``read`` tool, saved sessions and what each provider sends."""
+
+from __future__ import annotations
+
 import base64
 import contextlib
 import copy
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest import mock
 
-from textual.widgets import Static
-
-from minimal import config
 from minimal.core import session as session_mod
 from minimal.core.agent import execute_tool_call
-from minimal.core.app import App
-from minimal.core.host import Host
-from minimal.core.session import Session
-from minimal.extensions import loader
 from minimal.extensions.registry import Registry
 from minimal.providers.anthropic import AnthropicProvider, thinking_request, to_request_messages
-from minimal.providers.base import IMAGE_TYPES, Reply, image_block, image_summary, result_text
+from minimal.providers.base import IMAGE_TYPES, image_block, image_summary, result_text
 from minimal.providers.gemini import GeminiProvider, read_stream, to_interaction_input, to_reply
 from minimal.providers.openai import OpenAIProvider, read_chunks, to_chat_messages
 from minimal.tools import files
 from minimal.tools.builtin import register_builtin_tools
-from minimal.ui.commands import register_builtin_commands
-from minimal.ui.tui.app import MinimalTui
-from minimal.ui.tui.composer import Composer
-from minimal.ui.tui.widgets import ToolBlock
+
 from tests.test_security import TempDirTest
 
 PNG = base64.b64decode(
@@ -81,7 +72,9 @@ class ImageBlockTest(unittest.TestCase):
 
     def test_text_forms_never_contain_the_data(self):
         self.assertEqual(image_summary(IMAGE), f"[image: image/png, {len(PNG)} bytes]")
-        self.assertEqual(result_text([{"type": "text", "text": "a "}, IMAGE]), f"a [image: image/png, {len(PNG)} bytes]")
+        self.assertEqual(
+            result_text([{"type": "text", "text": "a "}, IMAGE]), f"a [image: image/png, {len(PNG)} bytes]"
+        )
         self.assertEqual(result_text([{"type": "thinking", "thinking": "hm"}, {"type": "text", "text": "ok"}]), "ok")
         self.assertEqual(image_summary({"type": "image"}), "[image: unknown, 0 bytes]")
 
@@ -187,7 +180,9 @@ class AnthropicBlocksTest(unittest.TestCase):
         self.assertEqual(HISTORY, before)  # not modified
         request = sent["messages"]
         self.assertEqual(request[0]["content"][1], IMAGE)
-        self.assertEqual(request[1], {"role": "assistant", "content": [HISTORY[1]["content"][0], HISTORY[1]["content"][1]]})
+        self.assertEqual(
+            request[1], {"role": "assistant", "content": [HISTORY[1]["content"][0], HISTORY[1]["content"][1]]}
+        )
         self.assertEqual(request[2]["content"][0]["content"][1], IMAGE)  # a tool result's picture
         self.assertEqual(request[3], {"role": "assistant", "content": [{"type": "text", "text": "a red pixel"}]})
         self.assertEqual(sent["thinking"], {"type": "enabled", "budget_tokens": 1024})
@@ -205,7 +200,11 @@ class AnthropicBlocksTest(unittest.TestCase):
     def test_extended_thinking_takes_no_temperature_and_adds_its_budget_to_the_limit(self):
         sent = {}
         self.provider(sent=sent).stream(
-            model="m", system="s", messages=[], tools=[], on_text=None,
+            model="m",
+            system="s",
+            messages=[],
+            tools=[],
+            on_text=None,
             options={"reasoning_effort": "high", "temperature": 0.3},
         )
         self.assertEqual(sent["thinking"], {"type": "enabled", "budget_tokens": 16000})
@@ -255,13 +254,23 @@ class OpenAIBlocksTest(unittest.TestCase):
         url = f"data:image/png;base64,{PNG_B64}"
         self.assertEqual(
             chat[1],
-            {"role": "user", "content": [{"type": "text", "text": "what is this?"}, {"type": "image_url", "image_url": {"url": url}}]},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "what is this?"},
+                    {"type": "image_url", "image_url": {"url": url}},
+                ],
+            },
         )
         self.assertEqual(
             chat[2],
-            {"role": "assistant", "content": None, "tool_calls": [
-                {"id": "t1", "type": "function", "function": {"name": "read", "arguments": '{"path": "p.png"}'}}
-            ]},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {"id": "t1", "type": "function", "function": {"name": "read", "arguments": '{"path": "p.png"}'}}
+                ],
+            },
         )
         # a tool message holds text only: the picture follows in a user message
         self.assertEqual(chat[3]["role"], "tool")
@@ -275,10 +284,13 @@ class OpenAIBlocksTest(unittest.TestCase):
     def test_text_only_tool_results_and_user_blocks_convert_as_before(self):
         history = [
             {"role": "assistant", "content": [{"type": "tool_use", "id": "c", "name": "n", "input": {}}]},
-            {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": "c", "content": [{"type": "text", "text": "ab"}]},
-                {"type": "text", "text": "and"},
-            ]},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "tool_result", "tool_use_id": "c", "content": [{"type": "text", "text": "ab"}]},
+                    {"type": "text", "text": "and"},
+                ],
+            },
         ]
         chat = to_chat_messages("s", history)
         self.assertEqual(chat[2], {"role": "tool", "tool_call_id": "c", "content": "ab"})
@@ -291,7 +303,10 @@ class OpenAIBlocksTest(unittest.TestCase):
                 reply = read_chunks(chunks, None)
                 self.assertEqual(
                     reply.content,
-                    [{"type": "thinking", "thinking": "let me think", "signature": None}, {"type": "text", "text": "Hi"}],
+                    [
+                        {"type": "thinking", "thinking": "let me think", "signature": None},
+                        {"type": "text", "text": "Hi"},
+                    ],
                 )
 
     def request(self, model, options, base_url=None):
@@ -324,7 +339,9 @@ class GeminiBlocksTest(unittest.TestCase):
         image = {"type": "image", "data": PNG_B64, "mime_type": "image/png"}
         self.assertEqual(steps[0], {"type": "user_input", "content": [{"type": "text", "text": "what is this?"}]})
         self.assertEqual(steps[1], {"type": "user_input", "content": [image]})
-        self.assertEqual(steps[2], {"type": "function_call", "id": "t1", "name": "read", "arguments": {"path": "p.png"}})
+        self.assertEqual(
+            steps[2], {"type": "function_call", "id": "t1", "name": "read", "arguments": {"path": "p.png"}}
+        )
         self.assertEqual(
             steps[3],
             {
@@ -340,7 +357,11 @@ class GeminiBlocksTest(unittest.TestCase):
 
     def test_a_thought_summary_becomes_a_thinking_block_and_the_step_is_kept_for_replay(self):
         steps = [
-            {"type": "thought", "signature": "sig", "summary": [{"type": "text", "text": "first"}, {"type": "text", "text": "second"}]},
+            {
+                "type": "thought",
+                "signature": "sig",
+                "summary": [{"type": "text", "text": "first"}, {"type": "text", "text": "second"}],
+            },
             {"type": "thought", "signature": "sig2"},
             {"type": "model_output", "content": [{"type": "text", "text": "answer"}]},
         ]
@@ -353,10 +374,11 @@ class GeminiBlocksTest(unittest.TestCase):
         self.assertEqual(reply.stop_reason, "end_turn")
 
     def test_streamed_summaries_reach_the_reply(self):
+        summary = NS(is_unknown=False, model_dump=lambda mode=None: {"type": "text", "text": "why"})
         events = [
             NS(event_type="interaction.created"),
             NS(event_type="step.start", index=0, step=NS(model_dump=lambda mode=None: {"type": "thought"})),
-            NS(event_type="step.delta", index=0, delta=NS(type="thought_summary", content=NS(is_unknown=False, model_dump=lambda mode=None: {"type": "text", "text": "why"}))),
+            NS(event_type="step.delta", index=0, delta=NS(type="thought_summary", content=summary)),
             NS(event_type="interaction.completed", interaction=NS(status="completed")),
         ]
         reply = to_reply(*read_stream(events, None))
@@ -374,63 +396,13 @@ class GeminiBlocksTest(unittest.TestCase):
             return Events()
 
         provider = GeminiProvider(client=NS(interactions=NS(create=create)))
-        provider.stream(model="m", system="s", messages=[], tools=[], on_text=None, options={"reasoning_effort": "medium"})
+        provider.stream(
+            model="m", system="s", messages=[], tools=[], on_text=None, options={"reasoning_effort": "medium"}
+        )
         self.assertEqual(sent["generation_config"]["thinking_level"], "medium")
         self.assertEqual(sent["generation_config"]["thinking_summaries"], "auto")
         provider.stream(model="m", system="s", messages=[], tools=[], on_text=None)
         self.assertNotIn("thinking_level", sent["generation_config"])
-
-
-class TuiBlocksTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name)
-        for patcher in (
-            mock.patch.object(loader, "GLOBAL_EXTENSIONS_DIR", self.tmp / "global"),
-            mock.patch.object(config, "SETTINGS_FILE", self.tmp / "settings.json"),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.core = App(
-            registry=Registry(), session=Session("t", self.tmp / "t.jsonl"), cwd=str(self.tmp), auto_approve=False,
-            register_commands=register_builtin_commands,
-        )
-        self.core.reload_extensions()
-        self.core.provider_name, self.core.model = "fake", "m"
-
-    def body(self, block):
-        return "\n".join(str(line) for line in block.lines)
-
-    async def test_a_resumed_session_with_pictures_and_thinking_is_replayed_without_the_data(self):
-        self.core.session.messages += copy.deepcopy(HISTORY)
-        app = MinimalTui(Host(self.core))
-        async with app.run_test():
-            block = app.query_one(ToolBlock)
-            self.assertTrue(block.has_class("-success"))
-            self.assertIn(f"[image: image/png, {len(PNG)} bytes]", self.body(block))
-            self.assertNotIn(PNG_B64, self.body(block))
-
-    async def test_a_turn_that_reads_a_picture_shows_it_as_text(self):
-        (self.tmp / "p.png").write_bytes(PNG)
-        replies = [
-            Reply(content=[{"type": "tool_use", "id": "t1", "name": "read", "input": {"path": "p.png"}}], stop_reason="tool_use"),
-            Reply(content=[{"type": "text", "text": "a pixel"}], stop_reason="end_turn"),
-        ]
-        self.core.provider = NS(name="fake", stream=lambda **kw: replies.pop(0))
-        app = MinimalTui(Host(self.core))
-        async with app.run_test() as pilot:
-            app.query_one("#prompt", Composer).set_text("look")
-            await pilot.press("enter")
-            for _ in range(100):
-                await pilot.pause(0.05)
-                if not app.busy and not replies:
-                    break
-            block = app.query_one(ToolBlock)
-            self.assertIn("[image: image/png,", self.body(block))
-            self.assertNotIn(PNG_B64, self.body(block))
-            self.assertEqual(self.core.messages[2]["content"][0]["content"][1], IMAGE)
-            self.assertTrue(all(PNG_B64 not in str(s.render()) for s in app.query(Static)))
 
 
 if __name__ == "__main__":

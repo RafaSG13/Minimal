@@ -156,13 +156,25 @@ class UI:
         terminal prints the text.
 
         Raises:
-            ValueError: for invalid styled lines or a bad ``timeout``.
-            TypeError: for another kind of ``content`` (terminal UI).
+            ValueError: for anything but text and styled lines, or a bad ``timeout``.
         """
         kwargs = _timeout_kwargs("overlay", timeout)
         if isinstance(content, (list, tuple)):
             content = styled_lines(list(content))
         self._app.frontend.overlay(content, title, **kwargs)
+
+    def view(self, render: Callable[[Any], Any], title: str = "", *, interval: float = 0.0) -> Any:
+        """Fill the screen with what ``render(ctx)`` returns, as a panel's ``render``, until the user closes it with Esc.
+        API 3.0.
+
+        It is drawn again like a panel: after an event of one of its components, on ``ctx.invalidate()`` and every
+        ``interval`` seconds. Returns what a component of the extension's ``ui.tsx`` gave its ``close(value)``; ``None``
+        if the user closed it. Call it from a command, tool or event handler, which waits meanwhile.
+
+        Raises:
+            RuntimeError: when minimal has no interface (``minimal -p``) or a ``terminal=True`` command has the terminal.
+        """
+        return self._app.frontend.view(render, title, interval)
 
     def get_draft(self) -> str:
         """The text in the prompt box that the user has not sent; ``""`` if it is empty or the frontend has no prompt box. API 2.4."""

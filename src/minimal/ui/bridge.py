@@ -15,11 +15,14 @@ from __future__ import annotations
 
 import contextlib
 import io
+import hashlib
 import itertools
 import json
 import queue
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -36,6 +39,7 @@ from minimal.core.layout import Placed
 from minimal.core.mentions import Expansion, split_attachments
 from minimal.extensions import palette
 from minimal.extensions.components import Click, component_of
+from minimal.extensions.loader import INTERFACE
 from minimal.extensions.registry import KeybindingSpec, PanelSpec, StyledLine, styled_line, styled_lines
 from minimal.providers.base import image_summary
 from minimal.ui import completion, protocol, view
@@ -123,7 +127,10 @@ class Painter:
                 continue
             if fn is None:
                 return
-            fn()
+            try:
+                fn()
+            except Exception as e:  # minimal's own mistake: without this thread nothing would be drawn again
+                print(f"{type(e).__name__}: {e}", file=sys.stderr)
 
     def post(self, fn: Callable[[], Any]) -> None:
         """Call ``fn`` on the painter thread, later."""
@@ -171,13 +178,20 @@ class _Printed(io.TextIOBase):
         return len(text)
 
 
+LOOKS = ("read", "grep", "glob")
+"""Tools that only look: their calls take one line, and a click shows the result."""
+
+_NOTHING_SENT = object()
+"""What no panel draws, so the first drawing is always sent: the interface may still show an older one."""
+
+
 class _PanelView:
     """A panel: its spec, what was last sent, and whether it failed (then it stays hidden until the next reload)."""
 
     def __init__(self, spec: PanelSpec) -> None:
         self.spec = spec
         self.failed = False
-        self.sent: protocol.Node | None = None
+        self.sent: Any = _NOTHING_SENT
         self.actions: dict[str, Click] = {}  # what the buttons of the last drawing call
 
 
@@ -192,7 +206,7 @@ class _DrawnText:
 
     def __init__(self, source: str) -> None:
         self.pieces = view.split_markdown(source)
-        self.sent: list[str | list[protocol.Styled]] | None = None
+        self.sent: list[str | list[protocol.Styled] | protocol.Node] | None = None
 
 
 class Bridge:
@@ -208,16 +222,20 @@ class Bridge:
         self.in_turn = False  # ... and it is a turn: esc interrupts it
         self.running = False  # the interface is up
         self.suspended = False  # ... but a command has the terminal
-        self.quitting = False
+        self.quitting = False  # the user asked to
+        self.over = False  # quitting, or the interface went away: there is nobody to ask
         self.busy_since = 0.0
         self.progress_text: str | None = None
         self.focused: bool | None = None  # the terminal's focus; None until it reports one
         self.prompts = PromptHistory(history_path(host.status().cwd), self._setting("history_size", DEFAULT_SIZE))
         self._worker: threading.Thread | None = None
+        self._colors: dict = {}  # the theme as last sent
         self._draft = ""
         self._history_failed = False
         self._keys: dict[str, KeybindingSpec] = {}
         self._panels: dict[str, _PanelView] = {}
+        self._views: dict[str, _PanelView] = {}  # what fills the screen (ctx.ui.view)
+        self._scratch: str | None = None  # the folder with the copies of ui.tsx files the interface loads
         self._reported: set[str] = set()  # failures of extensions' drawing code already shown since the last reload
         self._invalidated = threading.Event()
         self._dialogs: dict[int, tuple[threading.Event, list[Any]]] = {}  # open ones: id -> (answered, [the answer])
@@ -235,7 +253,7 @@ class Bridge:
         self._texts: dict[int, _DrawnText] = {}  # block id -> a finished text with fences or alerts
         self._output: tuple[bool, int] | None = None  # the block printed text goes to: (is stderr, block id)
         self._drafts: dict[str, view.ToolDraft] = {}  # tool call id -> the call the model is still writing
-        self._calls: dict[str, tuple[int, Any]] = {}  # tool call id -> (block id, body) of the calls running
+        self._calls: dict[str, dict] = {}  # tool call id -> the block of the calls running
         self._message_blocks: dict[int, int] = {}  # message index -> the block that shows its text
         self._tool_blocks: dict[str, int] = {}  # tool call id -> its block
         self._marks: dict[int, str] = {}  # message index -> label
@@ -261,7 +279,7 @@ class Bridge:
                 while not self.quitting and (item := self.channel.next()) is not None:
                     self._take(item)
             finally:
-                self.running = False
+                self.running, self.over = False, True
                 self._stop()
 
     def _take(self, item: dict | Callable[[], Any]) -> None:
@@ -278,6 +296,8 @@ class Bridge:
             self.host.interrupt()
             self._worker.join(QUIT_TIMEOUT)
         self.painter.stop()
+        if self._scratch is not None:
+            shutil.rmtree(self._scratch, ignore_errors=True)
 
     @contextmanager
     def _printing_to_transcript(self) -> Iterator[None]:
@@ -317,10 +337,13 @@ class Bridge:
 
     def _on_submit(self, message: dict) -> None:
         text = message["text"].strip()
-        if text and self._submit(text):
-            self.channel.send({"type": "submitted", "text": message["text"]})
-            self._draft = ""
+        if not text:
+            return
+        self._draft = ""
+        if self._submit(text):
             self._remember(text)
+        else:
+            self.channel.send({"type": "draft", "text": message["text"], "how": "replace"})
 
     def _on_draft_changed(self, message: dict) -> None:
         self._draft = message["text"]
@@ -337,18 +360,34 @@ class Bridge:
                 self._send_activity()
         elif self.busy:
             return
+        elif name == "palette":
+            threading.Thread(target=self._palette, name="minimal-palette", daemon=True).start()
         elif name == "cycle_mode":
             if self.host.modes():
                 self._start(lambda: self.notify(f"Mode: {self.host.cycle_mode() or 'none'}", "info"), turn=False)
         elif name in self._keys:
             self._run_key(self._keys[name])
 
+    def _palette(self) -> None:
+        """Pick a command to run, or to go on writing when it says it takes arguments: ``/name <...>``."""
+        commands = self.host.commands()
+        name = self.pick("Commands", [(name, f"/{name}", command.description) for name, command in commands.items()])
+        if name is None:
+            return
+        if f"/{name} <" in commands[name].description:
+            self.channel.send({"type": "draft", "text": f"/{name} ", "how": "replace"})
+        else:
+            self.channel.post(lambda: self._submit(f"/{name}"))
+
+    def _on_problem(self, message: dict) -> None:
+        self._report(message["text"], f"[extension] {message['text']}")
+
     def _on_width(self, message: dict) -> None:
         self._width = message["columns"]
         self.painter.post(self._draw_texts)
 
     def _on_action(self, message: dict) -> None:
-        panel = self._panels.get(message["panel"])
+        panel = self._panels.get(message["panel"]) or self._views.get(message["panel"])
         run = panel.actions.get(message["action"]) if panel is not None else None
         if run is not None:  # else it was redrawn without it meanwhile
             self._actions.put((message["panel"], partial(run, self.host.ctx, *([] if message["value"] is None else [message["value"]]))))
@@ -380,7 +419,7 @@ class Bridge:
                     self._report(f"dialog {number}", f"on_highlight: {e}")
             if preview is not None:
                 try:
-                    text = preview(value)
+                    text = str(preview(value))
                 except Exception as e:
                     text = f"(no preview: {e})"
                 self.channel.send({"type": "dialog.preview", "id": number, "value": value, "text": text})
@@ -400,6 +439,8 @@ class Bridge:
                 self.notify(f"Picture not attached: {e}", "warning")
         if insert:
             self.channel.send({"type": "draft", "text": insert, "how": "insert"})
+        elif text is None and picture is None:
+            self.notify("There is no picture in the clipboard: paste text with your terminal's own key", "info")
 
     def _on_focus(self, message: dict) -> None:
         self.focused = message["focused"]
@@ -411,7 +452,7 @@ class Bridge:
         self._quit()
 
     def _quit(self) -> None:
-        self.quitting = True
+        self.quitting = self.over = True
         self.channel.send({"type": "exit"})
 
     # --- turns, commands and keys -----------------------------------------------
@@ -436,9 +477,15 @@ class Bridge:
                 self._start(lambda: self.host.run_command(line), turn=False)
             return True
         message = self.host.expand(line)
+        self._forget_dropped()
         self._message_blocks[len(self.host.messages)] = self._put_user(line, message, steered=False)  # appended next
         self._start(lambda: self.host.submit(message), turn=True)
         return True
+
+    def _forget_dropped(self) -> None:
+        """Forget the blocks of messages a failed turn or request took back: the next ones have their indexes."""
+        kept = len(self.host.messages)
+        self._message_blocks = {index: block for index, block in self._message_blocks.items() if index < kept}
 
     def _run_key(self, spec: KeybindingSpec) -> None:
         def run() -> None:
@@ -518,6 +565,8 @@ class Bridge:
             fn()
         except ExitRepl:
             self._quit()
+        except KeyboardInterrupt:  # Ctrl+C was for the command that had the terminal
+            self.notify("Interrupted", "warning")
         finally:
             self.suspended = False
             sys.stdout, sys.stderr = printed
@@ -576,8 +625,8 @@ class Bridge:
 
     def _send_theme(self) -> None:
         spec = self.host.themes.get(self.theme, palette.BUILTIN)
-        colors = palette.complete(spec.dark, spec.colors)
-        self.channel.send({"type": "theme", "name": self.theme, "dark": spec.dark, "colors": colors})
+        self._colors = {"name": self.theme, "dark": spec.dark, "colors": palette.complete(spec.dark, spec.colors)}
+        self.channel.send({"type": "theme", **self._colors})
 
     def _rebuild(self) -> None:
         """Send the header, the layout and the panels again: at the start and after a reload. Painter thread."""
@@ -601,6 +650,7 @@ class Bridge:
                 }
                 for p in placed
             ]
+        self.channel.send({"type": "interfaces", "modules": self._interfaces()})
         logo = host.logo
         self.channel.send(
             {
@@ -624,17 +674,39 @@ class Bridge:
                 "keys": [{"key": b.key, "id": b.id, "idle": b.id != "interrupt"} for b in bound if b.key is not None],
             }
         )
+        self._set_timers()
+        for problem in (*layout.problems, *key_problems):
+            self._put_text("error", f"[ui] {problem}")
+        self._tell({"kind": "end"})  # panels start from nothing running, and it draws them
+        self._draw_texts()  # a reload may have brought other renderers
+
+    def _set_timers(self) -> None:
         self.painter.every(
             {
-                name: (panel.spec.interval, partial(self._draw_panel, panel))
-                for name, panel in self._panels.items()
+                panel.spec.name: (panel.spec.interval, partial(self._draw_panel, panel))
+                for panel in self._shown_panels()
                 if panel.spec.interval
             }
         )
-        for problem in (*layout.problems, *key_problems):
-            self._put_text("error", f"[ui] {problem}")
-        self._redraw()
-        self._draw_texts()  # a reload may have brought other renderers
+
+    def _interfaces(self) -> list[protocol.Module]:
+        """Write the reviewed copy of every ``ui.tsx`` where the interface can load it. What it runs never comes from the
+        extension's own folder, where it may have changed since; and a changed one has another path, so it is loaded anew."""
+        modules: list[protocol.Module] = []
+        for ext_id, files in self.host.interfaces.items():
+            if self._scratch is None:
+                self._scratch = tempfile.mkdtemp(prefix="minimal-ui-")
+            digest = hashlib.sha256(ext_id.encode())
+            for name, data in files.items():
+                digest.update(b"\0" + name.encode() + b"\0" + data)
+            folder = Path(self._scratch, digest.hexdigest()[:16])
+            if not folder.exists():
+                for name, data in files.items():
+                    path = folder / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            modules.append({"id": ext_id, "path": str(folder / INTERFACE)})
+        return modules
 
     # --- extensions' drawing code (painter thread) --------------------------------
 
@@ -646,20 +718,22 @@ class Bridge:
 
     def _live(self, event: dict) -> None:
         """Tell the panels what happens during a turn, then redraw."""
+        self.painter.post(partial(self._tell, event))
 
-        def tell() -> None:
-            for panel in self._panels.values():
-                if panel.spec.live is not None and not panel.failed:
-                    try:
-                        panel.spec.live(self.host.ctx, event)
-                    except Exception as e:
-                        self._fail(panel, e)
-            self._redraw()
+    def _tell(self, event: dict) -> None:
+        for panel in self._shown_panels():
+            if panel.spec.live is not None and not panel.failed:
+                try:
+                    panel.spec.live(self.host.ctx, event)
+                except Exception as e:
+                    self._fail(panel, e)
+        self._redraw()
 
-        self.painter.post(tell)
+    def _shown_panels(self) -> list[_PanelView]:
+        return [*self._panels.values(), *self._views.values()]
 
     def _redraw(self) -> None:
-        for panel in self._panels.values():
+        for panel in self._shown_panels():
             self._draw_panel(panel)
         self._draw_status()
 
@@ -723,13 +797,25 @@ class Bridge:
             return [(f"{status.extensions} ext", "dim")]
         return [(f"session {status.session_id}", "dim")]
 
-    def _rendered(self, call: dict, result: dict | None) -> protocol.LinesBody | None:
+    def _tool_block(self, call: dict, result: dict | None, cwd: str) -> dict:
+        """The block of ``call``, less its id: running while ``result`` is ``None``."""
+        body: Any = self._rendered(call, result)
+        quiet = body is None and call["name"] in LOOKS and not (result and result["is_error"])
+        if body is None:
+            body = view.call_body(call, cwd) if result is None else view.result_body(call, result)
+        state = "running" if result is None else "error" if result["is_error"] else "ok"
+        block = {"kind": "tool", "name": call["name"], "title": view.tool_title(call), "state": state, "body": body}
+        return {**block, "quiet": True} if quiet else block
+
+    def _rendered(self, call: dict, result: dict | None) -> protocol.LinesBody | protocol.DrawnBody | None:
         """What an extension's ``tool:<name>`` renderer draws for ``call``; ``None`` for the default drawing."""
         kind = f"tool:{call['name']}"
         if kind not in self.host.renderers:
             return None
-        lines = self.painter.call(lambda: self._render_block({"kind": kind, "call": call, "result": result}))
-        return view.lines_body(lines) if lines is not None else None
+        drawn = self.painter.call(lambda: self._render_block({"kind": kind, "call": call, "result": result}))
+        if drawn is None:
+            return None
+        return view.lines_body(drawn) if isinstance(drawn, list) else {"kind": "drawn", "node": drawn}
 
     # --- transcript ---------------------------------------------------------------
 
@@ -776,13 +862,13 @@ class Bridge:
         text = self._texts.get(number)
         if text is None or not self._width:
             return
-        parts: list[str | list[protocol.Styled]] = []
+        parts: list[str | list[protocol.Styled] | protocol.Node] = []
         for source, block in text.pieces:
-            lines = self._render_block({**block, "width": self._width}) if block is not None else None
-            if lines is not None:
-                parts.append(view.wire_lines(lines))
-            elif parts and isinstance(parts[-1], str):
-                parts[-1] += "\n" + source
+            own = self._render_block({**block, "width": self._width}) if block is not None else None
+            if own is not None:
+                parts.append(own)
+            elif parts and isinstance(before := parts[-1], str):
+                parts[-1] = f"{before}\n{source}"
             else:
                 parts.append(source)
         drawn = parts if any(not isinstance(part, str) for part in parts) else None
@@ -790,14 +876,21 @@ class Bridge:
             text.sent = drawn
             self.channel.send({"type": "block.parts", "id": number, "parts": drawn})
 
-    def _render_block(self, block: dict) -> list[StyledLine] | None:
-        """What the extension's renderer of ``block["kind"]`` draws; ``None`` for the default drawing."""
+    def _render_block(self, block: dict) -> list[protocol.Styled] | protocol.Node | None:
+        """What the extension's renderer of ``block["kind"]`` draws: lines or a component; ``None`` for the default drawing."""
         kind = block["kind"]
         spec = self.host.renderers.get(kind)
         if spec is None:
             return None
         try:
-            return styled_lines(spec.render(self.host.ctx, block))
+            component = component_of(spec.render(self.host.ctx, block))
+            if component is None:
+                return None
+            actions: dict[str, Click] = {}
+            node = view.node(component, actions)
+            if actions:
+                raise ValueError(f"{', '.join(actions)}: only a panel or a view can have something to click")
+            return node["lines"] if node["kind"] == "lines" else node
         except Exception as e:
             self._report(f"renderer:{kind}", f"[extension] renderer {kind}: {e}")
             return None
@@ -867,16 +960,13 @@ class Bridge:
                     elif kind == "thinking" and part.get("thinking", "").strip():
                         add({"kind": "thinking", "text": part["thinking"], "done": True})
                     elif kind == "tool_use":
-                        body = self._rendered(part, None) or view.call_body(part, cwd)
-                        title = view.tool_title(part)
-                        block = add({"kind": "tool", "name": part["name"], "title": title, "state": "running", "body": body})
+                        block = add(self._tool_block(part, None, cwd))
                         calls[part["id"]] = (part, block)
                         self._tool_blocks[part["id"]] = block["id"]
                     elif kind == "tool_result" and part["tool_use_id"] in calls:
                         call, block = calls[part["tool_use_id"]]
-                        block["state"] = "error" if part.get("is_error") else "ok"
-                        result = {"is_error": False, **part}
-                        block["body"] = self._rendered(call, result) or view.result_body(call, result) or block["body"]
+                        done = self._tool_block(call, {"is_error": False, **part}, cwd)
+                        block.update(done, body=done["body"] or block["body"])
             self.channel.send({"type": "transcript.reset", "blocks": blocks})
             for block in blocks:
                 if block["kind"] == "text":
@@ -894,8 +984,11 @@ class Bridge:
         return next((self._tool_blocks[i] for i in ids if i in self._tool_blocks), None)
 
     def _send_marks(self) -> None:
-        marks = [(number, label) for i, label in sorted(self._marks.items()) if (number := self._block_of(i)) is not None]
-        self.channel.send({"type": "marks", "marks": marks})
+        marks: dict[int, str] = {}  # a call and its result share a block: one of their labels is on it
+        for index, label in sorted(self._marks.items()):
+            if (number := self._block_of(index)) is not None:
+                marks[number] = label or marks.get(number, "")
+        self.channel.send({"type": "marks", "marks": list(marks.items())})
 
     # --- Frontend: a turn -----------------------------------------------------------
 
@@ -908,6 +1001,7 @@ class Bridge:
     def request_start(self) -> None:
         with self._transcript:
             self._close_stream()
+            self._forget_dropped()
             for draft in self._drafts.values():
                 self.channel.send({"type": "block.drop", "id": draft.id})
             self._drafts.clear()
@@ -928,30 +1022,28 @@ class Bridge:
         self._send_activity()
 
     def tool_call(self, call: dict) -> None:
-        body = self._rendered(call, None) or view.call_body(call, self.host.status().cwd)
+        block = self._tool_block(call, None, self.host.status().cwd)
         with self._transcript:
             self._close_stream()
-            block = {"kind": "tool", "name": call["name"], "title": view.tool_title(call), "state": "running", "body": body}
             if (draft := self._drafts.pop(call["id"], None)) is not None:
                 block["id"] = draft.id
-            number = self._put(block)
-            self._calls[call["id"]] = (number, body)
-            self._tool_blocks[call["id"]] = number
+            self._tool_blocks[call["id"]] = self._put(block)
+            self._calls[call["id"]] = block
         self._live({"kind": "tool_call", "call": call})
 
     def tool_result(self, call: dict, result: dict) -> None:
-        drawn = self._rendered(call, result) or view.result_body(call, result)
+        block = self._tool_block(call, result, self.host.status().cwd)
         with self._transcript:
-            number, body = self._calls.pop(call["id"], (None, None))
-            if number is not None:
-                state = "error" if result["is_error"] else "ok"
-                title = view.tool_title(call)
-                self._put({"kind": "tool", "id": number, "name": call["name"], "title": title, "state": state, "body": drawn or body})
+            if (running := self._calls.pop(call["id"], None)) is not None:
+                self._put({**block, "id": running["id"], "body": block["body"] or running["body"]})
         self._live({"kind": "tool_result", "call": call, "result": result})
 
     def turn_end(self, error: str | None) -> None:
         self.request_start()  # a call that was being written will not run
-        self._calls.clear()
+        with self._transcript:
+            for block in self._calls.values():  # interrupted: no result of theirs will come
+                self._put({**block, "state": "error"})
+            self._calls.clear()
         if error:
             self._put_text("error", f"Error: {error}")
 
@@ -959,11 +1051,15 @@ class Bridge:
 
     def _plain(self) -> ConsoleFrontend | None:
         """Who asks while a command has the terminal; ``None`` while the interface does."""
+        if self.over:
+            return None
         on_main = threading.get_ident() == self.main_thread
         return ConsoleFrontend() if self.suspended or on_main or not self.running else None
 
     def _dialog(self, kind: str, title: str, timeout: float | None, **fields: Any) -> Any:
         """Open a dialog and wait for its answer: ``None`` if it is cancelled, ``timeout`` seconds pass or the user quits."""
+        if self.over:
+            return None
         number = next(self._ids)
         answered, answer = threading.Event(), list[Any]()
         self._dialogs[number] = (answered, answer)
@@ -1039,6 +1135,23 @@ class Bridge:
             return
         self._dialog("overlay", title, timeout, lines=view.wire_lines(styled_lines(content) or []))
 
+    def view(self, render: Callable[[Any], Any], title: str = "", interval: float = 0.0) -> Any:
+        if (console := self._plain()) is not None:
+            return console.view(render, title, interval)
+        panel = _PanelView(PanelSpec(f"view {next(self._ids)}", render, interval=interval))
+        name = panel.spec.name
+        self._views[name] = panel
+        try:
+            self.painter.call(partial(self._draw_panel, panel))
+            if panel.failed:
+                return None
+            self.painter.post(self._set_timers)
+            return self._dialog("view", title, None, panel=name)
+        finally:
+            del self._views[name]
+            self.channel.send({"type": "panel", "name": name, "content": None})
+            self.painter.post(self._set_timers)
+
     # --- Frontend: the rest --------------------------------------------------------------
 
     def themes(self) -> tuple[list[str], str]:
@@ -1088,8 +1201,11 @@ class Bridge:
             return
         if self.theme not in self.themes()[0]:
             self.theme = palette.DEFAULT
+        before = self._colors
         self._send_theme()  # an edited theme may keep its name
         self.painter.call(self._rebuild)
+        if before != self._colors:
+            self.painter.post(self.host.theme_changed)
 
     def notify(self, text: str, kind: str) -> None:
         self.channel.send({"type": "notice", "text": text, "kind": kind})

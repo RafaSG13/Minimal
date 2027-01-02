@@ -180,6 +180,11 @@ class Host:
         return types.MappingProxyType(self._app.registry.status)
 
     @property
+    def interfaces(self) -> Mapping[str, Mapping[str, bytes]]:
+        """The TypeScript files of the extensions that have a ``ui.tsx``, as reviewed, by extension id. API 3.0."""
+        return types.MappingProxyType(self._app.registry.interfaces)
+
+    @property
     def panels(self) -> Mapping[str, PanelSpec]:
         """Extension panels by name (``register_panel``)."""
         return types.MappingProxyType(self._app.registry.panels)

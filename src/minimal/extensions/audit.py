@@ -74,6 +74,23 @@ _SECRET_PATH = re.compile(
 )
 
 
+_TYPESCRIPT = (
+    ("commands", re.compile(r"""\bchild_process\b|\bBun\.(?:spawn|spawnSync|\$)|\bBun\.Terminal\b""")),
+    (
+        "network",
+        re.compile(
+            r"""\b(?:fetch|WebSocket|EventSource|XMLHttpRequest)\s*\(|\bBun\.(?:serve|connect|listen|udpSocket)\b"""
+            r"""|["'](?:node:)?(?:net|http|https|http2|tls|dgram|dns)(?:/promises)?["']"""
+        ),
+    ),
+    ("dynamic", re.compile(r"""\beval\s*\(|\bFunction\s*\(|\bimport\s*\(|\brequire\s*\(|["']bun:ffi["']|["'](?:node:)?vm["']""")),
+    ("environment", re.compile(r"""\b(?:process|Bun|import\.meta)\.env\b""")),
+    ("files", re.compile(r"""["'](?:node:)?fs(?:/promises)?["']|\bBun\.(?:write|file)\b""")),
+    ("decoding", re.compile(r"""\batob\s*\(|["'](?:base64|hex)["']""")),
+)
+"""What gives a ``ui.tsx`` a capability. It only draws: most have none of these."""
+
+
 @dataclass(frozen=True)
 class Finding:
     """One construct that gives a file a capability."""
@@ -94,6 +111,16 @@ def scan(source: bytes) -> list[Finding]:
     visitor = _Scanner(_aliases(tree))
     visitor.visit(tree)
     return sorted(visitor.findings.values(), key=lambda f: (f.line, _ORDER[f.capability]))
+
+
+def scan_typescript(source: bytes) -> list[Finding]:
+    """The capabilities of TypeScript ``source``, as :func:`scan`, by the text of each line."""
+    findings = []
+    for number, line in enumerate(source.decode("utf-8", errors="replace").splitlines(), 1):
+        findings += [Finding(number, what, found[0]) for what, pattern in _TYPESCRIPT if (found := pattern.search(line))]
+        if secret := _SECRET_PATH.search(line):
+            findings.append(Finding(number, "secrets", secret[0]))
+    return findings
 
 
 def _aliases(tree: ast.AST) -> dict[str, str]:
@@ -211,7 +238,7 @@ class _Scanner(ast.NodeVisitor):
 
 
 _SCAN_NOTE = (
-    "Extensions are Python code that runs with your permissions. Static scan: what each file can do, "
+    "Extensions are code that runs with your permissions. Static scan: what each file can do, "
     "not what it means to do; code built at runtime can hide from it."
 )
 
@@ -246,7 +273,7 @@ def format_report(project: ProjectSnapshot) -> str:
 def _file_report(name: str, source: bytes) -> list[str]:
     lines = [f"  {name}"]
     by_capability: dict[str, list[Finding]] = {}
-    for finding in scan(source):
+    for finding in scan(source) if name.endswith(".py") else scan_typescript(source):
         by_capability.setdefault(finding.capability, []).append(finding)
     if not by_capability:
         lines.append("    nothing found")

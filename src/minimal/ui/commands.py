@@ -629,26 +629,30 @@ def _ext_picker(app: App) -> None:
     those with local changes start unticked and say that updating overwrites them. Nothing changes on disk until
     every question is answered.
     """
-    url = _pick_marketplace(app)
-    if url is None:
-        print("Cancelled.")
-        return
-    entries = marketplace.catalog(url, app.cwd)
-    gone = marketplace.orphans(app.cwd, url)  # catalog() has just synced url's clone
-    if not entries and not gone:
-        print(f"No extensions in {url}.")
-        return
-    browse = getattr(app.frontend, "browse", None)
-    if browse is not None:
-        _ext_browser(app, url, entries, gone, browse)
-    else:
-        _ext_prompts(app, url, entries, gone)
+    while (url := _pick_marketplace(app)) is not None:
+        try:
+            entries = marketplace.catalog(url, app.cwd)
+        except (RuntimeError, ValueError) as e:
+            print(f"Could not open {url}: {e}", file=sys.stderr)
+            continue
+        gone = marketplace.orphans(app.cwd, url)  # catalog() has just synced url's clone
+        if not entries and not gone:
+            print(f"No extensions in {url}.")
+            return
+        browse = getattr(app.frontend, "browse", None)
+        if browse is None:
+            _ext_prompts(app, url, entries, gone)
+            return
+        if _ext_browser(app, url, entries, gone, browse):
+            return
+    print("Cancelled.")
 
 
 def _ext_browser(
     app: App, url: str, entries: list[marketplace.Entry], gone: list[marketplace.Orphan], browse: Callable[..., list[str] | None]
-) -> None:
-    """Everything ``url`` has in one list to tick, with the details of the highlighted item beside it."""
+) -> bool:
+    """Everything ``url`` has in one list to tick, with the details of the highlighted item beside it; ``False`` if the
+    user closed it, to look at another marketplace."""
     offered = {entry_key(e): e for e in entries}
     dropped = {gone_key(o): o for o in gone}
     options = [
@@ -662,10 +666,10 @@ def _ext_browser(
 
     ticked = browse(f"Extensions · {marketplace.label(url)}", options, details)
     if ticked is None:
-        print("Cancelled.")
-        return
+        return False
     chosen = {(e.listing.category, e.listing.name) for key, e in offered.items() if key in ticked}
     _apply_changes(app, entries, chosen, [o for key, o in dropped.items() if key not in ticked])
+    return True
 
 
 def _ext_prompts(app: App, url: str, found: list[marketplace.Entry], gone: list[marketplace.Orphan]) -> None:

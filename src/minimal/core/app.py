@@ -305,6 +305,10 @@ class Frontend(Protocol):
     def overlay(self, content: Any, title: str = "", timeout: float | None = None) -> None:
         """Show read-only text (a ``str`` or styled lines) the user scrolls and closes. API 2.4."""
 
+    def view(self, render: Callable[[Any], Any], title: str = "", interval: float = 0.0) -> Any:
+        """Fill the screen with what ``render(ctx)`` returns until the user closes it, and return what it was closed
+        with. API 3.0."""
+
     def transcript_scroll_to(self, message_index: int) -> bool:
         """Scroll the transcript to the block of ``messages[message_index]``; ``False`` if it shows none. API 2.4."""
 
@@ -512,6 +516,14 @@ class ConsoleFrontend:
         if text is None:
             text = "\n".join("".join(piece for piece, _ in line) for line in content)
         print(f"\n{title}\n" if title else "", text, sep="")
+
+    def view(self, render: Callable[[Any], Any], title: str = "", interval: float = 0.0) -> Any:
+        """A console has no screen to fill.
+
+        Raises:
+            RuntimeError: always.
+        """
+        raise RuntimeError("ctx.ui.view needs the interface, and a terminal=True command or minimal -p has none")
 
     def transcript_scroll_to(self, message_index: int) -> bool:
         """A console has no transcript to scroll."""

@@ -1,37 +1,61 @@
-"""API 2.4 settings slice: ``Extension.ctx``, ``ctx.settings``, ``ctx.set_theme``, ``normalize_key``,
-``declare_settings`` ``"merge": "deep"`` and ``Extension.report_problem``."""
+"""``ctx.settings``, what extensions declare with ``declare_settings`` and report with ``report_problem``,
+``/ext settings`` and ``minimal.ctx``."""
 
-import asyncio
+from __future__ import annotations
+
 import contextlib
 import io
 import json
 import os
+import tempfile
+import textwrap
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from minimal import api, config
 from minimal.core.app import App, ConsoleFrontend
 from minimal.core.session import Session
-from minimal.extensions import marketplace
+from minimal.extensions import loader, marketplace
 from minimal.extensions.registry import Registry
+from minimal.providers import windows
 from minimal.tools.reload import reload_extensions
 from minimal.ui.commands import register_builtin_commands
-from tests import test_customisation as base
 
 
-class Api24Test(base.CustomisationTest):
-    """A temp ``~/.minimal`` (settings and trust files) with a real ``App`` over the plain-terminal frontend."""
+class SettingsBase(unittest.TestCase):
+    """A temp ``~/.minimal`` and working folder with a real ``App`` over the plain-terminal frontend."""
 
     def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(config, "TRUST_FILE", self.home / "trusted.json")
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home"
+        self.cwd = self.tmp / "work"
+        self.cwd.mkdir()
+        self.global_ext = self.home / "extensions"
         self.marks = self.tmp / "marks.txt"
-        patcher = mock.patch.dict(os.environ, {"MARKS": str(self.marks)})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (
+            mock.patch.object(loader, "GLOBAL_EXTENSIONS_DIR", self.global_ext),
+            mock.patch.object(config, "HOME_DIR", self.home),
+            mock.patch.object(config, "SETTINGS_FILE", self.home / "settings.json"),
+            mock.patch.object(config, "TRUST_FILE", self.home / "trusted.json"),
+            mock.patch.dict(os.environ, {"MARKS": str(self.marks)}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_settings(self, data: dict, scope: str = "global") -> None:
+        path = config.settings_files(str(self.cwd))[scope]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+
+    def write_ext(self, name: str, body: str) -> Path:
+        self.global_ext.mkdir(parents=True, exist_ok=True)
+        path = self.global_ext / f"{name}.py"
+        path.write_text(f'"""{name}."""\n__version__ = "1.0"\n__api__ = "3"\n{textwrap.dedent(body)}')
+        return path
 
     def app(self, **kwargs) -> App:
         app = App(
@@ -54,7 +78,7 @@ class Api24Test(base.CustomisationTest):
         return json.loads(config.settings_files(str(self.cwd))[scope].read_text())
 
 
-class ExtensionCtxTest(Api24Test):
+class ExtensionCtxTest(SettingsBase):
     WATCHER = """
         import os
 
@@ -119,7 +143,7 @@ class ExtensionCtxTest(Api24Test):
         self.assertEqual(self.marks_lines(), ["None"])
 
 
-class RunCommandInterruptTest(Api24Test):
+class RunCommandInterruptTest(SettingsBase):
     def setUp(self):
         super().setUp()
         self.write_ext(
@@ -174,7 +198,7 @@ class RunCommandInterruptTest(Api24Test):
         self.assertEqual(self.marks_lines(), ["True"])
 
 
-class SettingsReadTest(Api24Test):
+class SettingsReadTest(SettingsBase):
     def test_get_merges_layers_like_the_loader_and_defaults_when_unset(self):
         self.write_settings(
             {
@@ -236,7 +260,7 @@ class SettingsReadTest(Api24Test):
         self.assertEqual(settings.layers("model"), {})
 
 
-class SettingsWriteTest(Api24Test):
+class SettingsWriteTest(SettingsBase):
     def counting_extension(self) -> None:
         self.write_ext(
             "counter",
@@ -304,7 +328,7 @@ class SettingsWriteTest(Api24Test):
 
     def test_global_only_keys_are_refused_at_project_and_local_scope(self):
         settings = self.app().context.settings
-        for key, value in (("marketplaces", ["u"]), ("prompt.base", "p.md"), ("ui.css", "a.tcss")):
+        for key, value in (("marketplaces", ["u"]), ("prompt.base", "p.md")):
             for scope in ("project", "local"):
                 with self.assertRaisesRegex(ValueError, "only read from ~/.minimal/settings.json"):
                     settings.update({key: value}, scope=scope)
@@ -318,7 +342,8 @@ class SettingsWriteTest(Api24Test):
         self.write_settings({"permissions": {"allow": ["read"]}}, "project")
         app.reload_extensions()  # now the project asks to be trusted for something
         self.assertFalse(app.settings.trusted)
-        for key, value in (("permissions.allow", ["bash"]), ("extensions.disabled", ["x"]), ("extensions.settings.x.n", 1)):
+        gated = {"permissions.allow": ["bash"], "extensions.disabled": ["x"], "extensions.settings.x.n": 1}
+        for key, value in gated.items():
             with self.assertRaisesRegex(ValueError, "not trusted yet.*?/trust"):
                 settings.update({key: value}, scope="project")
             with self.assertRaisesRegex(ValueError, "not trusted yet"):
@@ -365,20 +390,16 @@ class SettingsWriteTest(Api24Test):
             settings.update({"theme": "x"})
         self.assertEqual(config.SETTINGS_FILE.read_text(), "{not json")
 
-    def test_ui_command_and_ext_settings_write_through_the_same_validated_writer(self):
-        self.write_ext("lenses", 'def register(minimal):\n    minimal.declare_settings({"head": 5}, {"head": {"max": 10}})\n')
-        app = self.app()
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            app.run_command("/ui sidebar left")
-            app.run_command("/ext settings lenses head 8")
-        self.assertEqual(self.read(), {"ui": {"sidebar": "left"}, "extensions": {"settings": {"lenses": {"head": 8}}}})
-        self.assertEqual(app.registry.declared_settings["lenses"].values["head"], 8)
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            app.run_command("/ext settings lenses head 11")
-        self.assertIn("must be at most 10", err.getvalue())
-        self.assertEqual(self.read()["extensions"]["settings"]["lenses"]["head"], 8)
+    def test_lines_shown_of_a_tool_result_must_be_a_positive_integer(self):
+        for bad in (0, -3, 2.5, "8", True):
+            with self.subTest(value=bad):
+                self.write_settings({"ui": {"preview_lines": bad}})
+                layers, errors = config.read_layers(str(self.cwd))
+                self.assertIn("ui.preview_lines", "\n".join(errors))
+                self.assertNotIn("ui.preview_lines", layers[0].data if layers else {})
+        self.write_settings({"ui": {"preview_lines": 12}})
+        layers, errors = config.read_layers(str(self.cwd))
+        self.assertEqual((errors, layers[0].data["ui.preview_lines"]), ([], 12))
 
     def test_update_global_still_validates_what_setup_and_marketplaces_write(self):
         config.update_global({"provider": "a", "marketplaces": ["u", {"name": "n", "url": "v"}]})
@@ -387,43 +408,81 @@ class SettingsWriteTest(Api24Test):
         self.assertEqual(self.read()["provider"], "a")
 
 
-class SetThemeTest(Api24Test):
+class SetThemeTest(SettingsBase):
     def test_the_plain_terminal_has_no_themes(self):
         self.assertFalse(self.app().context.set_theme("ocean", save=True))
         self.assertFalse(config.SETTINGS_FILE.exists())
 
 
-class TuiSetThemeTest(base.TuiCustomisationBase):
-    OCEAN = """
-        import os
+class ContextWindowTest(SettingsBase):
+    def test_the_longest_prefix_of_the_model_counts_unless_the_setting_says_otherwise(self):
+        sizes = {"big": 1000, "big-1": 2000}
+        self.assertEqual(windows.context_window("p", "big-1", sizes), 2000)
+        self.assertEqual(windows.context_window("p", "big-2", sizes), 1000)
+        self.assertIsNone(windows.context_window("anthropic", "no-such-model-family", None))
+        app = self.app()
+        self.assertIsNone(app.context.context_window)
+        app.context.settings.update({"context_window": 5000})
+        self.assertEqual(app.context.context_window, 5000)
 
+
+class SchemaTest(SettingsBase):
+    EXT = """
         def register(minimal):
-            minimal.register_theme("ocean", dark=True, background="#0b1622", foreground="#d0e4f5", accent="#4fc3f7")
-
-            @minimal.on("theme_change")
-            def changed(event):
-                with open(os.environ["MARKS"], "a") as f:
-                    f.write(f"{event['name']}\\n")
+            minimal.declare_settings(
+                {"mode": "fast", "limit": 5, "ratio": 0.5, "on": True},
+                {
+                    "mode": {"description": "How fast", "enum": ["fast", "slow"]},
+                    "limit": {"description": "How many", "min": 1, "max": 10},
+                },
+            )
         """
 
-    async def test_set_theme_switches_fires_theme_change_and_saves_on_request(self):
-        self.write_ext("ocean", self.OCEAN)
-        app = self.start()
-        async with app.run_test() as pilot:
-            ctx = app.host.ctx
-            self.assertFalse(await asyncio.to_thread(ctx.set_theme, "nope"))
-            self.assertFalse(self.marks.exists())
-            self.assertTrue(await asyncio.to_thread(ctx.set_theme, "ocean"))
-            await self.wait_until(pilot, lambda: self.marks.exists())
-            self.assertEqual(self.marks.read_text().split(), ["ocean"])
-            self.assertEqual((app.theme, ctx.theme.name), ("ocean", "ocean"))
-            self.assertFalse(config.SETTINGS_FILE.exists())  # not saved without save=True
-            self.assertTrue(await asyncio.to_thread(ctx.set_theme, "minimal", save=True))
-            self.assertEqual(json.loads(config.SETTINGS_FILE.read_text()), {"theme": "minimal"})
-            await pilot.pause()
+    def test_values_outside_the_schema_are_load_errors_that_keep_the_default(self):
+        self.write_ext("tuned", self.EXT)
+        self.write_settings({"extensions": {"settings": {"tuned": {"mode": "medium", "limit": 50, "ratio": 2}}}})
+        app = self.app()
+        errors = "\n".join(app.extension_errors)
+        self.assertIn("extensions.settings.tuned.mode", errors)
+        self.assertIn("extensions.settings.tuned.limit", errors)
+        values = app.registry.declared_settings["tuned"].values
+        self.assertEqual((values["mode"], values["limit"], values["ratio"]), ("fast", 5, 2))
+
+    def test_a_malformed_schema_is_refused(self):
+        for schema in ({"nope": {}}, {"mode": {"enum": ["a"]}}, {"limit": {"min": "x"}}, {"on": {"min": 1}}):
+            with self.subTest(schema=schema):
+                defaults = {"mode": "fast", "limit": 5, "on": True}
+                self.write_ext("bad", f"def register(minimal):\n    minimal.declare_settings({defaults}, {schema!r})\n")
+                app = self.app()
+                self.assertEqual(app.extensions, [])
+                self.assertIn("bad.py", "\n".join(app.extension_errors))
+
+    def test_ext_settings_lists_sets_validates_and_resets(self):
+        self.write_ext("tuned", self.EXT)
+        app = self.app()
+
+        def run(line: str) -> str:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                app.run_command(line)
+            return out.getvalue()
+
+        listing = run("/ext settings")
+        self.assertIn("tuned", listing)
+        self.assertIn("How fast", listing)
+        run("/ext settings tuned limit 8")
+        self.assertEqual(app.registry.declared_settings["tuned"].values["limit"], 8)
+        self.assertIn("must be at most 10", run("/ext settings tuned limit 11"))
+        self.assertIn("mode", run("/ext settings tuned mode medium"))
+        self.assertIn("nothing", run("/ext settings tuned nothing 1"))
+        self.assertEqual(self.read()["extensions"]["settings"]["tuned"], {"limit": 8})
+        run("/ext settings tuned mode slow")
+        run("/ext settings tuned limit reset")
+        self.assertEqual(self.read()["extensions"]["settings"]["tuned"], {"mode": "slow"})
+        self.assertEqual(app.registry.declared_settings["tuned"].values["limit"], 5)
 
 
-class DeepMergeTest(Api24Test):
+class DeepMergeTest(SettingsBase):
     DECLARE = """
         def register(minimal):
             s = minimal.declare_settings(
@@ -475,20 +534,17 @@ class DeepMergeTest(Api24Test):
             ({"a": {}}, {"merge": "shallow"}, "merge must be one of replace, deep"),
             ({"a": 1}, {"merge": "deep"}, "merge 'deep' needs an object setting"),
         ):
-            self.write_ext("bad", f"def register(minimal):\n    minimal.declare_settings({default!r}, {{'a': {entry!r}}})\n")
-            _, loaded, errors = self.load()
-            self.assertEqual(loaded, [])
-            self.assertIn(message, errors[0])
-        self.write_ext("ok", 'def register(minimal):\n    minimal.declare_settings({"a": {}}, {"a": {"merge": "replace"}})\n')
-        self.assertEqual([p.name for p in self.load()[1]], ["ok.py"])
-
-    def test_settings_spec_keeps_the_merge_field_for_ext_settings(self):
-        self.write_ext("tbl", self.DECLARE)
-        app = self.app()
-        self.assertEqual(app.registry.declared_settings["tbl"].schema["tools"]["merge"], "deep")
+            schema = {"a": entry}
+            self.write_ext("bad", f"def register(minimal):\n    minimal.declare_settings({default!r}, {schema!r})\n")
+            app = self.app()
+            self.assertEqual(app.extensions, [])
+            self.assertIn(message, app.extension_errors[0])
+        schema = {"a": {"merge": "replace"}}
+        self.write_ext("ok", f"def register(minimal):\n    minimal.declare_settings({{'a': {{}}}}, {schema!r})\n")
+        self.assertEqual([p.name for p in self.app().extensions], ["ok.py"])
 
 
-class ReportProblemTest(Api24Test):
+class ReportProblemTest(SettingsBase):
     CROSSFIELD = """
         def register(minimal):
             s = minimal.declare_settings({"head": 5, "tail": 5})
@@ -505,7 +561,7 @@ class ReportProblemTest(Api24Test):
         self.assertEqual(app.extension_errors, [])
         self.assertIn("probe", app.registry.tools)  # still loaded
         summary = app.reload_summary()
-        self.assertIn("Loaded 1 extension(s): lenses.py\nWarning: lenses: head is larger than tail; using tail", summary)
+        self.assertIn("Loaded 1 extension(s): lenses.py\nWarning: lenses: head is larger than tail", summary)
         self.assertNotIn("Failed", summary)
         self.assertEqual(app.extension_problems, ["lenses: head is larger than tail; using tail"])  # not doubled
         self.assertEqual(reload_extensions({}, app.context), summary)  # the model's tool does not raise for it
@@ -540,13 +596,10 @@ class ReportProblemTest(Api24Test):
 
 
 class ApiExportTest(unittest.TestCase):
-    def test_normalize_key_is_public(self):
-        self.assertIn("normalize_key", api.__all__)
+    def test_normalize_key_cleans_a_key_and_says_whose_it_is_when_it_is_wrong(self):
         self.assertEqual(api.normalize_key(" Ctrl+O "), "ctrl+o")
         with self.assertRaisesRegex(ValueError, "^my key:.*would steal typing"):
             api.normalize_key("a", "my key")
-        self.assertIn("ContextSettings", api.__all__)
-        self.assertEqual(api.SETTING_MERGES, ("replace", "deep"))
 
 
 if __name__ == "__main__":

@@ -30,12 +30,16 @@ export type ThinkingBlock = {
   done: boolean
 }
 
-/** A unified diff. `numbers`: whether its line numbers are those of the file. */
+/**
+ * A unified diff. `numbers`: whether its line numbers are those of the file. `total` counts the lines before
+ * the cut, without headers.
+ */
 export type DiffBody = {
   kind: "diff"
   diff: string
   path: string
   numbers: boolean
+  total: number
 }
 
 /** Source of the file `path`, whose first line is number `start`. `total` counts the lines before the cut. */
@@ -45,6 +49,13 @@ export type CodeBody = {
   path: string
   start: number
   total: number
+  note?: string
+}
+
+/** What an extension drew for a tool call, other than lines. */
+export type DrawnBody = {
+  kind: "drawn"
+  node: Node
 }
 
 /** Styled lines. `tail`: the end matters most, so a preview shows that. `total` counts them before the cut. */
@@ -62,7 +73,8 @@ export type ToolBlock = {
   name: string
   title: [string, string][]
   state: "writing" | "running" | "ok" | "error"
-  body: DiffBody | CodeBody | LinesBody | null
+  body: DiffBody | CodeBody | LinesBody | DrawnBody | null
+  quiet?: boolean
 }
 
 /** Plain text: what a command or an extension printed, a warning or an error. */
@@ -173,16 +185,37 @@ export type MarkdownNode = {
   text: string
 }
 
+/** What the `ui.tsx` of `extension` exports as `name`, with `props`. What it sends is an `Action`. */
+export type ComponentNode = {
+  kind: "component"
+  extension: string
+  name: string
+  props: Record<string, unknown>
+  action: string | null
+}
+
 export type BoxNode = {
   kind: "row" | "column"
   children: Node[]
+}
+
+/** The `ui.tsx` of an extension: a copy at `path` that changes name when it changes. */
+export type Module = {
+  id: string
+  path: string
+}
+
+/** Every `ui.tsx` there is to load. */
+export type Interfaces = {
+  type: "interfaces"
+  modules: Module[]
 }
 
 /** What the panel `name` shows now; `None` hides it. */
 export type Panel = {
   type: "panel"
   name: string
-  content: LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | BoxNode | null
+  content: LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | ComponentNode | BoxNode | null
 }
 
 /** The status line: the segments of each side, in order. */
@@ -223,13 +256,13 @@ export type BlockAppend = {
 }
 
 /**
- * A finished text block with some of its parts drawn by extensions: Markdown, or the lines to show instead of it.
+ * A finished text block with some of its parts drawn by extensions: Markdown, or what to show instead of it.
  * `None`: all of it is Markdown again.
  */
 export type BlockParts = {
   type: "block.parts"
   id: number
-  parts: (string | [string, string][][])[] | null
+  parts: (string | [string, string][][] | LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | ComponentNode | BoxNode)[] | null
 }
 
 /** A text or thinking block is complete. */
@@ -270,16 +303,18 @@ export type Option = {
  *
  * `ask`: a bool. `permission`: `once`, `session`, `always` or `deny`. `choose` and `pick`: an option's
  * value. `choose_many`: a list of values. `text`: a string. `overlay`: nothing; it shows `lines`.
+ * `view`: what it was closed with; it shows the panel `panel` in the whole screen.
  */
 export type DialogOpen = {
   type: "dialog.open"
   id: number
-  kind: "ask" | "permission" | "choose" | "choose_many" | "text" | "pick" | "overlay"
+  kind: "ask" | "permission" | "choose" | "choose_many" | "text" | "pick" | "overlay" | "view"
   title: string
   options?: Option[]
   filter?: boolean
   follow?: boolean
   lines?: [string, string][][]
+  panel?: string
   rule?: string | null
   saved_in?: string | null
 }
@@ -310,12 +345,6 @@ export type Draft = {
   type: "draft"
   text: string
   how: "replace" | "append" | "insert"
-}
-
-/** The message the user sent was taken: empty the prompt. */
-export type Submitted = {
-  type: "submitted"
-  text: string
 }
 
 /** The project's prompt history, oldest first. */
@@ -396,6 +425,12 @@ export type Key = {
   id: string
 }
 
+/** The `ui.tsx` of an extension could not be loaded or drawn. */
+export type Problem = {
+  type: "problem"
+  text: string
+}
+
 /** The columns a text block has, at the start and when they change. */
 export type Width = {
   type: "width"
@@ -462,12 +497,14 @@ export type Node =
   | MarkdownNode
   | CodeBody
   | DiffBody
+  | ComponentNode
   | BoxNode
 
 export type ToInterface =
   | Theme
   | Header
   | Layout
+  | Interfaces
   | Panel
   | Status
   | Activity
@@ -484,7 +521,6 @@ export type ToInterface =
   | DialogClose
   | Notice
   | Draft
-  | Submitted
   | History
   | Completions
   | Suspend
@@ -500,6 +536,7 @@ export type FromInterface =
   | Complete
   | Key
   | Width
+  | Problem
   | Action
   | DialogAnswer
   | DialogHighlight

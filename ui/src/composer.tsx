@@ -29,15 +29,17 @@ export function Composer({ hidden }: { hidden: boolean }) {
   const applied = useRef(false) // Tab put a completion in the text: Enter does not apply another
   const asked = useRef(0)
   const seen = useRef("") // the text and cursor last looked at
-  const popup = found?.id === asked.current ? found : null // else the text has changed since
+  const fitting = found?.id === asked.current ? found : null // else the text has changed since
+  const popup = fitting?.items.length ? fitting : null
   const walk = useRef<{ at: number; draft: string } | null>(null) // while walking the history
 
   const cursor = () => {
     const editor = box.current!
     return editor.editBuffer.cellOffsetToStringIndex(editor.cursorOffset)
   }
+  /** Close the list; the rest of the command stays offered. */
   const close = () => {
-    setPopup(null)
+    setPopup((popup) => popup && { ...popup, items: [] })
     applied.current = false
   }
   /** Look at what was typed: tell minimal, and ask it what completes it. */
@@ -79,9 +81,12 @@ export function Composer({ hidden }: { hidden: boolean }) {
       return
     }
     let text = box.current!.plainText
-    if (popup?.kind === "command") text = popup.items[selected] ?? text
+    if (popup?.kind === "command" && !applied.current) text = popup.items[selected] ?? text
     close()
-    if (text.trim()) send({ type: "submit", text })
+    if (!text.trim()) return
+    walk.current = null
+    put("") // at once, so what is typed next is another message; minimal sends back a command it refuses
+    send({ type: "submit", text })
   }
   /** Walk the prompt history; `false` if there is nowhere to go. */
   const recall = (step: 1 | -1) => {
@@ -94,6 +99,7 @@ export function Composer({ hidden }: { hidden: boolean }) {
     return true
   }
 
+  const ghost = fitting?.ghost && !box.current?.plainText.includes("\n") ? fitting.ghost : ""
   const key = (event: KeyEvent) => {
     const editor = box.current
     if (hidden || !editor) return false
@@ -113,11 +119,11 @@ export function Composer({ hidden }: { hidden: boolean }) {
     if (NEWLINES.some((name) => isKey(event, name))) return editor.insertText("\n"), true
     if (isKey(event, "up")) return editor.visualCursor.visualRow + editor.scrollY === 0 && recall(-1)
     if (isKey(event, "down")) return editor.visualCursor.visualRow + editor.scrollY >= editor.virtualLineCount - 1 && recall(1)
-    if (popup?.ghost && isKey(event, "right")) return editor.insertText(popup.ghost), true
+    if (ghost && (isKey(event, "right") || isKey(event, "tab"))) return editor.insertText(ghost), true
     if (isKey(event, "ctrl+v")) return send({ type: "paste", text: null }), true
     if (isKey(event, "ctrl+c") && editor.plainText) return put(""), close(), true
     if (isKey(event, "ctrl+d") && !editor.plainText) return send({ type: "quit" }), true
-    if (isKey(event, "ctrl+p") && !editor.plainText) return editor.insertText("/"), true
+    if (isKey(event, "ctrl+p")) return send({ type: "key", id: "palette" }), true
     return false
   }
   useKeys("prompt", key)
@@ -137,21 +143,14 @@ export function Composer({ hidden }: { hidden: boolean }) {
         if (how === "insert") editor.insertText(text)
         else put(how === "append" ? editor.plainText + text : text)
       }),
-      store.onOrder("submitted", ({ text }) => {
-        walk.current = null
-        // What was typed after Enter stays; a completed command is sent with more text than was typed.
-        const typed = box.current?.plainText ?? ""
-        if (typed === text || text.startsWith(typed)) put("")
-      }),
       store.onOrder("completions", (answer) => {
-        setPopup(answer.items.length ? answer : null)
+        setPopup(answer)
         setSelected(0)
       }),
     ]
     return () => stop.forEach((end) => end())
   }, [])
 
-  const ghost = popup?.ghost && !box.current?.plainText.includes("\n") ? popup.ghost : ""
   const glyph = layout?.prompt_glyph ?? "❯"
   const first = Math.max(0, selected - ROWS + 1)
   return (
@@ -165,19 +164,21 @@ export function Composer({ hidden }: { hidden: boolean }) {
           </text>
         )
       })}
-      <box border borderStyle="rounded" borderColor={color("dim")} flexDirection="row" paddingLeft={1} paddingRight={1}>
-        <text flexShrink={0} fg={color("accent")}>{glyph} </text>
-        <box flexGrow={1} flexShrink={1}>
-          <textarea
-            ref={box} focused={!hidden} minHeight={1} maxHeight={layout?.composer_lines ?? 8} wrapMode="word"
-            placeholder={layout?.placeholder ?? ""} placeholderColor={color("dim")} textColor={color("foreground")} focusedTextColor={color("foreground")}
-            backgroundColor={color("background")} focusedBackgroundColor={color("background")} cursorColor={color("accent")}
-            selectionBg={color("selection")} onContentChange={changed} onCursorChange={changed}
-          />
-          {ghost ? <text position="absolute" top={0} left={Bun.stringWidth(box.current?.plainText ?? "")} fg={color("dim")}>{ghost}</text> : null}
+      <box flexShrink={0}>
+        <box border borderStyle="rounded" borderColor={color("dim")} flexDirection="row" paddingLeft={1} paddingRight={1}>
+          <text flexShrink={0} fg={color("accent")}>{glyph} </text>
+          <box flexGrow={1} flexShrink={1}>
+            <textarea
+              ref={box} focused={!hidden} minHeight={1} maxHeight={layout?.composer_lines ?? 8} wrapMode="word"
+              placeholder={layout?.placeholder ?? ""} placeholderColor={color("dim")} textColor={color("foreground")} focusedTextColor={color("foreground")}
+              backgroundColor={color("background")} focusedBackgroundColor={color("background")} cursorColor={color("accent")}
+              selectionBg={color("selection")} onContentChange={changed} onCursorChange={changed}
+            />
+            {ghost ? <text position="absolute" top={0} left={Bun.stringWidth(box.current?.plainText ?? "")} fg={color("dim")}>{ghost}</text> : null}
+          </box>
         </box>
+        <Working />
       </box>
-      <Working />
     </box>
   )
 }
@@ -191,7 +192,7 @@ function Working() {
   const seconds = Math.max(0, Math.floor((now - activity.since) / 1000))
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
   return (
-    <text position="absolute" top={-3} left={2} right={2} height={1} wrapMode="none" truncate bg={color("background")} fg={color("warning")}>
+    <text position="absolute" top={0} left={2} right={2} height={1} wrapMode="none" truncate bg={color("background")} fg={color("warning")}>
       {activity.interrupting ? " interrupting… " : ` working · ${time} `}
       <span fg={color("dim")}>{[activity.progress, activity.turn && !activity.interrupting ? "esc interrupts" : ""].filter(Boolean).map((part) => `· ${part} `).join("")}</span>
     </text>
@@ -203,7 +204,7 @@ function Queued() {
   const queued = useStore((s) => s.activity.queued)
   return queued.slice(0, QUEUED + 1).map((message, i) => (
     <text key={i} paddingLeft={2} wrapMode="none" truncate fg={color("dim")}>
-      {i < QUEUED ? `queued: ${message.trim().split("\n")[0]}` : `queued: … and ${queued.length - QUEUED} more`}
+      {i < QUEUED ? `queued: ${message.trim().replace(/\n.*/s, " …")}` : `queued: … and ${queued.length - QUEUED} more`}
     </text>
   ))
 }

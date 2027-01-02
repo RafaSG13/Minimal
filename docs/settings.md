@@ -40,7 +40,7 @@ Nested objects group the keys: `prompt.append` is `{"prompt": {"append": …}}`.
 | `ui.notify`           | `"off"`, `"bell"` or `"osc9"` | all         | highest layer wins; default `"off"`; also when a dialog waits       |
 | `ui.notify_after`     | number ≥ 0 (seconds)         | all          | highest layer wins; default `10`                                     |
 | `ui.sidebar`          | `right`, `left` or `hidden`  | all          | highest layer wins; default `right`                                  |
-| `ui.sidebar_width`    | integer, 20 to 80            | all          | highest layer wins; default 36                                       |
+| `ui.sidebar_width`    | integer, 20 to 80            | all          | highest layer wins; default 40                                       |
 | `context_window`      | positive integer             | all          | highest layer wins; the model's context size in tokens (`ctx.context_window`), over what minimal knows; default: unset |
 | `git.refresh`         | number > 0 (seconds)         | all          | highest layer wins; seconds between the shared git polls behind `ctx.git()` and the status line; default `3` |
 | `ui.widgets`          | object: widget or panel name → `{"area", "order", "enabled", "title", "collapsed", "height"}` | all | per name, field by field, higher layers update lower ones |

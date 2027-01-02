@@ -549,7 +549,7 @@ class Settings:
 
     @property
     def ui_sidebar_width(self) -> int | None:
-        """``ui.sidebar_width``; ``None`` if unset (the UI's own width, 36)."""
+        """``ui.sidebar_width``; ``None`` if unset (the UI's own width, 40)."""
         return self.scalar("ui.sidebar_width")[0]
 
     @property

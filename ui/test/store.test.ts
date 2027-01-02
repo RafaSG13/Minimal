@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { KeyEvent } from "@opentui/core"
 import { matching } from "../src/dialog.tsx"
-import { isKey } from "../src/keys.ts"
+import { afterTyping, isKey } from "../src/keys.ts"
 import { Store } from "../src/store.ts"
 
 const frame = () => Bun.sleep(30)
@@ -53,4 +53,23 @@ test("keys are compared with their modifiers", () => {
   expect(isKey(key("b", { ctrl: true }), "ctrl+b")).toBe(true)
   expect(isKey(key("b"), "ctrl+b")).toBe(false)
   expect(isKey(key("y", { meta: true }), "alt+y")).toBe(true)
+})
+
+test("a question that opens while the user types takes no key until a pause", () => {
+  let now = Date.now()
+  const idle = afterTyping(() => now)
+  expect(idle()).toBe(true) // nobody was typing
+  now = 100 // just after the last key, which was never: at 0
+  const meant = afterTyping(() => now)
+  const pressAt = (time: number) => ((now = time), meant())
+  expect([pressAt(300), pressAt(700), pressAt(1200)]).toEqual([false, false, false]) // a message going on
+  expect(pressAt(1900)).toBe(true)
+  expect(pressAt(1950)).toBe(true) // once it is the user's answer, it stays so
+})
+
+test("keys of terminals that send capitals instead of shift", () => {
+  const key = (name: string, options = {}) => new KeyEvent({ name, ctrl: false, meta: false, shift: false, option: false, sequence: "", number: false, raw: "", eventType: "press", source: "raw", ...options })
+  expect(isKey(key("X", { meta: true }), "alt+shift+x")).toBe(true)
+  expect(isKey(key("x", { meta: true }), "meta+x")).toBe(true)
+  expect(isKey(key("x", { meta: true }), "alt+shift+x")).toBe(false)
 })

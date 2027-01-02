@@ -129,6 +129,7 @@ Extension.add_provider def(self, spec: 'ProviderSpec') -> 'None'
 Extension.append_system_prompt def(self, text: 'str') -> 'None'
 Extension.builtin_commands def(self) -> 'frozenset[str]'
 Extension.command def(self, name: 'str | None' = None, *, description: 'str' = '', terminal: 'bool' = False, complete: 'CommandComplete | None' = None) -> 'Callable[[CommandRun], CommandRun]'
+Extension.component def(self, name: 'str', props: 'Mapping[str, Any] | None' = None, on_event: 'Callable[[Any, Any], Any] | None' = None, *, key: 'str' = '') -> 'Component'
 Extension.ctx property
 Extension.data_dir def(self, scope: 'str' = 'project') -> 'Path'
 Extension.declare_settings def(self, defaults: 'dict', schema: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'Mapping[str, Any]'
@@ -342,6 +343,7 @@ UI.overlay def(self, content: 'Any', title: 'str' = '', *, timeout: 'float | Non
 UI.pick def(self, title: 'str', items: 'Sequence[tuple[str, ...]]', *, preview: 'Callable[[str], str] | None' = None, on_highlight: 'Callable[[str], Any] | None' = None, filter: 'bool' = True, timeout: 'float | None' = None) -> 'str | None'
 UI.set_draft def(self, text: 'str', *, append: 'bool' = False) -> 'None'
 UI.set_terminal_title def(self, text: 'str | None') -> 'bool'
+UI.view def(self, render: 'Callable[[Any], Any]', title: 'str' = '', *, interval: 'float' = 0.0) -> 'Any'
 USER_DENIED = 'the user denied the execution'
 Usage class(object)
 Usage.input_tokens: int = 0

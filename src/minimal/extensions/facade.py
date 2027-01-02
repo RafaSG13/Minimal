@@ -7,7 +7,7 @@ settings from ``extensions.settings.<id>`` in settings.json::
     \"\"\"Greets the user.\"\"\"
 
     __version__ = "1.0"
-    __api__ = "1"
+    __api__ = "3"
 
     def register(minimal):
         settings = minimal.declare_settings({"greeting": "hello"})
@@ -24,12 +24,14 @@ settings from ``extensions.settings.<id>`` in settings.json::
 
 from __future__ import annotations
 
+import json
 import types
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from minimal import config
+from minimal.extensions.components import Component
 from minimal.extensions.metadata import Metadata
 from minimal.extensions.registry import (
     CommandComplete,
@@ -453,7 +455,7 @@ class Extension:
         """Add a panel of styled text lines the terminal UI can draw; see :meth:`Registry.register_panel`. API 1.3.
 
         ``area`` may also be ``"left"`` or ``"footer"``, and ``order`` stacks an area's panels. API 2.3.
-        ``title`` draws a heading line above the panel and ``collapsible`` lets a click or Enter on it collapse the
+        ``title`` draws a heading line above the panel and ``collapsible`` lets a click on it collapse the
         panel to it (the user's ``ui.widgets.<name>.title`` / ``collapsed`` and ``/ui title|collapse`` override). API 2.3."""
         self._registry.register_panel(
             name, render, area, live, interval, order=order, title=title, collapsible=collapsible
@@ -647,6 +649,28 @@ class Extension:
             return fn
 
         return decorate
+
+    def component(
+        self, name: str, props: Mapping[str, Any] | None = None, on_event: Callable[[Any, Any], Any] | None = None, *, key: str = ""
+    ) -> Component:
+        """The component ``name`` this extension's ``ui.tsx`` exports, to return from a panel or a view, alone or among the
+        components of :mod:`minimal.api.ui`. API 3.0.
+
+        ``props`` are JSON values: what it has to draw. When it calls its ``send(value)``, ``on_event(ctx, value)`` runs
+        on a thread of its own and the panel is drawn again. Give two components of the same name in one panel a
+        different ``key``.
+
+        Raises:
+            ValueError: if the extension is not a folder with a ``ui.tsx`` or ``props`` are not JSON values.
+        """
+        if self._id not in self._registry.interfaces:
+            raise ValueError(f"component {name}: {self._id} needs a folder with a ui.tsx next to its __init__.py")
+        props = dict(props or {})
+        try:
+            json.dumps(props, allow_nan=False)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"component {name}: props must be JSON values: {e}") from None
+        return Component("component", {"extension": self._id, "name": name, "props": props}, on_event=on_event, key=key or name)
 
     def panel(
         self,

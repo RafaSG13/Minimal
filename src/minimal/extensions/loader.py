@@ -71,14 +71,23 @@ def ext_id(path: Path) -> str:
     return f"{path.parent.name}/{name}" if path.parent.name in CATEGORIES[1:] else name
 
 
+INTERFACE = "ui.tsx"
+"""The file of a package with the components it draws with (:meth:`Extension.component`)."""
+
+_INTERFACE_TYPES = (".ts", ".tsx")
+_SOURCE_TYPES = (".py", *_INTERFACE_TYPES)
+"""What runs of an extension, so what is read once, hashed for ``/trust`` and scanned."""
+_NOT_SOURCES = ("__pycache__", "node_modules")
+
+
 @dataclass(frozen=True)
 class ExtensionSource:
     """An extension as read once: its path and the exact bytes that were reviewed and will run.
 
     Attributes:
         path: The ``.py`` file or the package folder.
-        files: ``(path, bytes)`` of the file itself, or of every ``*.py`` under the
-            folder (sorted by relative path, ``__pycache__`` left out).
+        files: ``(path, bytes)`` of the file itself, or of every source under the folder: ``*.py``, ``*.ts`` and
+            ``*.tsx``, sorted by relative path, without ``__pycache__`` and ``node_modules``.
     """
 
     path: Path
@@ -99,6 +108,16 @@ class ExtensionSource:
         wanted = self.entry_path
         return next((data for path, data in self.files if path == wanted), b"")
 
+    @property
+    def interface(self) -> dict[str, bytes]:
+        """The TypeScript files by their path inside the folder; empty without a :data:`INTERFACE` at its root."""
+        files = {
+            path.relative_to(self.path).as_posix(): data
+            for path, data in self.files
+            if self.is_package and path.suffix in _INTERFACE_TYPES
+        }
+        return files if INTERFACE in files else {}
+
 
 def read_extensions(paths: Iterable[Path]) -> list[ExtensionSource]:
     """Read every file of the extensions at ``paths`` once, in order. Raises ``OSError`` if any cannot be read."""
@@ -106,7 +125,11 @@ def read_extensions(paths: Iterable[Path]) -> list[ExtensionSource]:
     for path in paths:
         if path.is_dir():
             files = sorted(
-                (p for p in path.rglob("*.py") if "__pycache__" not in p.relative_to(path).parts),
+                (
+                    p
+                    for p in path.rglob("*")
+                    if p.suffix in _SOURCE_TYPES and p.is_file() and not set(_NOT_SOURCES) & set(p.relative_to(path).parts)
+                ),
                 key=lambda p: p.relative_to(path).as_posix(),
             )
             sources.append(ExtensionSource(path, tuple((p, p.read_bytes()) for p in files)))
@@ -253,12 +276,13 @@ class _SnapshotImporter(importlib.abc.MetaPathFinder, importlib.abc.Loader):
             self.modules[name] = (source.path, source.entry, False)
             return
         self.packages.add(name)
-        for path, data in source.files:
+        modules = [(path, data) for path, data in source.files if path.suffix == ".py"]
+        for path, data in modules:
             parts = path.relative_to(source.path).with_suffix("").parts
             is_package = parts[-1] == "__init__"
             dotted = ".".join(parts[:-1] if is_package else parts)
             self.modules[f"{name}.{dotted}" if dotted else name] = (path, data, is_package)
-        for path, _ in source.files:
+        for path, _ in modules:
             folders = path.relative_to(source.path).parts[:-1]
             for depth in range(1, len(folders) + 1):
                 namespace = f"{name}." + ".".join(folders[:depth])
@@ -334,6 +358,8 @@ def load_source(
     register = getattr(module, "register", None)
     if not callable(register):
         raise ValueError("missing register(minimal) function")
+    if interface := source.interface:
+        registry.interfaces[ext_id(source.path)] = interface
     extension = Extension(
         id=ext_id(source.path),
         path=source.path,

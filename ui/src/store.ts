@@ -1,5 +1,6 @@
 /** What minimal told the interface to show. Messages change it; components read it with `useStore`. */
 import { useSyncExternalStore } from "react"
+import type { Exports } from "./extensions.ts"
 import type {
   Activity,
   Block,
@@ -12,7 +13,6 @@ import type {
   Node,
   Notice,
   Status,
-  Submitted,
   Theme,
   ToInterface,
 } from "./protocol.gen.ts"
@@ -34,6 +34,8 @@ export type State = {
   /** Finished texts with parts extensions drew, by block id. */
   parts: ReadonlyMap<number, BlockParts["parts"]>
   panels: Readonly<Record<string, Node | null>>
+  /** The `ui.tsx` of each extension, by its id, once it is loaded; `null` if it could not be. */
+  modules: Readonly<Record<string, Exports | null>>
   /** Open dialogs; the last one is on top. */
   dialogs: readonly DialogOpen[]
   /** The side pane of the `pick` dialog on top. */
@@ -43,7 +45,7 @@ export type State = {
 }
 
 /** Messages that are an order to one component, not state. */
-export type Order = Draft | Submitted | Completions | { type: "scroll.to"; id: number }
+export type Order = Draft | Completions | { type: "scroll.to"; id: number }
 
 const START: State = {
   theme: null,
@@ -55,6 +57,7 @@ const START: State = {
   marks: new Map(),
   parts: new Map(),
   panels: {},
+  modules: {},
   dialogs: [],
   preview: null,
   notices: [],
@@ -145,7 +148,6 @@ export class Store {
         this.set({ history: message.entries })
         break
       case "draft":
-      case "submitted":
       case "completions":
       case "scroll.to":
         this.flush() // the component may need the state that came before the order
@@ -174,7 +176,7 @@ export class Store {
     this.set({ blocks: this.state.blocks.with(index, block) })
   }
 
-  private set(change: Partial<State>) {
+  set(change: Partial<State>) {
     this.state = { ...this.state, ...change }
     this.timer ??= setTimeout(() => this.flush(), FRAME)
   }

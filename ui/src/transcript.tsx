@@ -4,11 +4,10 @@ import { memo, useEffect, useRef, useState } from "react"
 import { send } from "./connection.ts"
 import { isKey, useKeys } from "./keys.ts"
 import { Card, Lines, Pieces, Spinner, useColors, useSyntax } from "./kit.tsx"
+import { Drawn } from "./node.tsx"
 import type { Block, CodeBody, DiffBody, LinesBody, TextBlock, ThinkingBlock, ToolBlock } from "./protocol.gen.ts"
 import { store, useStore } from "./store.ts"
 
-/** Tools that only look: one line each, and their output on a click. */
-const LOOKS: Record<string, true> = { read: true, grep: true, glob: true }
 /** Characters of the reasoning shown while it arrives. */
 const THINKING_TAIL = 500
 /** Columns at each side of the conversation, and of the model's text inside it. */
@@ -18,6 +17,10 @@ const TEXT_PADDING = 2
 const LANGUAGES: Record<string, string> = {
   ts: "typescript", tsx: "typescript", mts: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", md: "markdown",
   py: "python", rs: "rust", sh: "bash", yml: "yaml", rb: "ruby", kt: "kotlin",
+}
+
+function counted(n: number, what: string) {
+  return `${n} ${what}${n === 1 ? "" : "s"}`
 }
 
 function languageOf(path: string) {
@@ -40,17 +43,23 @@ export function Transcript() {
       }),
     [],
   )
+  /** At the end, follow it again. */
+  const follow = () => {
+    const box = scroll.current
+    if (box) box.stickyScroll = box.scrollTop >= box.scrollHeight - box.viewport.height
+  }
   useKeys("transcript", (key) => {
     const box = scroll.current
     const step = isKey(key, "pageup") ? -1 : isKey(key, "pagedown") ? 1 : 0
     if (!box || !step) return false
     box.scrollBy(step * Math.max(1, box.height - 2))
-    box.stickyScroll = box.scrollTop >= box.scrollHeight - box.height
+    follow()
     return true
   })
   return (
     <scrollbox
       ref={scroll} flexGrow={1} flexBasis={0} stickyScroll stickyStart="bottom" focusable={false}
+      onMouseScroll={() => queueMicrotask(follow)}
       contentOptions={{ gap: compact ? 0 : 1, padding: PADDING }}
       onSizeChange={() => scroll.current && send({ type: "width", columns: scroll.current.width - 2 * (PADDING + TEXT_PADDING) - 1 })}
       verticalScrollbarOptions={{ trackOptions: { foregroundColor: color("border"), backgroundColor: color("background") } }}
@@ -105,7 +114,7 @@ function Text({ block }: { block: TextBlock }) {
         typeof part === "string" ? (
           <markdown key={i} content={part} streaming={!block.done} syntaxStyle={style} fg={color("foreground")} conceal tableOptions={{ style: "columns" }} />
         ) : (
-          <box key={i}><Lines lines={part} /></box>
+          <box key={i}>{Array.isArray(part) ? <Lines lines={part} /> : <Drawn node={part} />}</box>
         ),
       )}
     </box>
@@ -148,7 +157,7 @@ function Thinking({ block }: { block: ThinkingBlock }) {
   }
   return (
     <box paddingLeft={2} onMouseDown={() => setOpen(!open)}>
-      <text fg={color("dim")}>{open ? "▾" : "▸"} thought · {text.split(/\s+/).length} words</text>
+      <text fg={color("dim")}>{open ? "▾" : "▸"} thought · {counted(text.split(/\s+/).length, "word")}</text>
       {open ? <text fg={color("dim")}>{text}</text> : null}
     </box>
   )
@@ -166,12 +175,13 @@ function Tool({ block }: { block: ToolBlock }) {
   }[block.state]
   const title = <>{icon} <Pieces line={block.title} /></>
   const body = block.body
-  const quiet = block.name in LOOKS && block.state !== "error"
+  const quiet = block.quiet ?? false
+  if (body?.kind === "drawn") return <box paddingLeft={1}><Card title={title}><Drawn node={body.node} /></Card></box>
   if (!body || (quiet && !open)) {
-    const size = body && "total" in body ? ` · ${body.total} ${body.total === 1 ? "line" : "lines"}` : ""
+    const size = body && "total" in body ? ` · ${counted(body.total, "line")}` : ""
     return <box paddingLeft={2} onMouseDown={body ? () => setOpen(true) : undefined}><text wrapMode="none" truncate fg={color("muted")}>{title}{size}</text></box>
   }
-  const total = "total" in body ? body.total : rowsOf(body.diff)
+  const { total } = body
   const more = total - limit
   const right = body.kind === "diff" ? <Counts diff={body.diff} /> : more > 0 || quiet ? (open ? "click to fold" : `${total} lines`) : undefined
   return (
@@ -196,11 +206,15 @@ function Counts({ diff }: { diff: string }) {
   return <><span fg={color("diff_added")}>+{added}</span> <span fg={color("diff_removed")}>−{removed}</span></>
 }
 
-function LinesView({ body, limit }: { body: LinesBody; limit: number }) {
+/** Says how many lines of something are not shown, if any. */
+function More({ lines, what = "more" }: { lines: number; what?: string }) {
   const color = useColors()
+  return lines > 0 ? <text fg={color("dim")}>… {lines} {what} {lines === 1 ? "line" : "lines"}</text> : null
+}
+
+function LinesView({ body, limit }: { body: LinesBody; limit: number }) {
   const shown = body.tail && Number.isFinite(limit) ? body.lines.slice(-limit) : body.lines.slice(0, limit)
-  const hidden = body.total - shown.length
-  const note = hidden > 0 ? <text fg={color("dim")}>… {hidden} {body.tail ? "earlier" : "more"} lines</text> : null
+  const note = <More lines={body.total - shown.length} what={body.tail ? "earlier" : "more"} />
   return <>{body.tail ? note : null}<Lines lines={shown} />{body.tail ? null : note}</>
 }
 
@@ -209,25 +223,29 @@ export function Source({ body, limit }: { body: CodeBody | DiffBody; limit: numb
   const style = useSyntax()
   const filetype = languageOf(body.path)
   if (body.kind === "diff") {
+    const shown = Math.min(limit, rowsOf(body.diff))
     return (
-      <diff
-        diff={body.diff} view="unified" filetype={filetype} syntaxStyle={style} wrapMode="none" fg={color("foreground")} showLineNumbers={body.numbers}
-        height={Number.isFinite(limit) ? Math.min(limit, rowsOf(body.diff)) : undefined}
-        lineNumberFg={color("dim")} lineNumberBg={color("background")} contextBg={color("background")}
-        addedBg={color("success_bg")} removedBg={color("error_bg")} addedLineNumberBg={color("success_bg")} removedLineNumberBg={color("error_bg")}
-        addedSignColor={color("diff_added")} removedSignColor={color("diff_removed")}
-      />
+      <>
+        <diff
+          diff={body.diff} view="unified" filetype={filetype} syntaxStyle={style} wrapMode="none" fg={color("foreground")} showLineNumbers={body.numbers}
+          height={shown}
+          lineNumberFg={color("dim")} lineNumberBg={color("background")} contextBg={color("background")}
+          addedBg={color("success_bg")} removedBg={color("error_bg")} addedLineNumberBg={color("success_bg")} removedLineNumberBg={color("error_bg")}
+          addedSignColor={color("diff_added")} removedSignColor={color("diff_removed")}
+        />
+        <More lines={body.total - shown} />
+      </>
     )
   }
   const lines = body.text.split("\n")
   const shown = lines.slice(0, limit)
-  const hidden = body.total - shown.length
   return (
     <>
       <line-number fg={color("dim")} bg={color("background")} minWidth={2} paddingRight={1} lineNumberOffset={body.start - 1}>
         <code content={shown.join("\n")} filetype={filetype} syntaxStyle={style} fg={color("foreground")} wrapMode="none" />
       </line-number>
-      {hidden > 0 ? <text fg={color("dim")}>… {hidden} more lines</text> : null}
+      <More lines={body.total - shown.length} />
+      {body.note ? <text fg={color("dim")}>{body.note}</text> : null}
     </>
   )
 }

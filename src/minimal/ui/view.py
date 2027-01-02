@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import itertools
 import json
 import re
 from pathlib import Path
@@ -114,13 +115,12 @@ def node(component: Component, actions: dict[str, Click]) -> Node:
     elif kind == "code":
         return code_body(props["text"], props["path"], props["start"])
     elif kind == "diff":
-        drawn["numbers"] = True
+        return diff_body(props["diff"], props["path"])
     elif kind in ("progress", "chart"):
         drawn["style"] = wire_style(props["style"])
     elif kind == "grid":
         drawn["cells"] = wire_lines(props["cells"])
-        drawn["action"] = action
-    elif kind == "button":
+    if kind in ("grid", "button", "component"):
         drawn["action"] = action
     return cast(Node, drawn)
 
@@ -192,8 +192,16 @@ def edit_diff(inp: dict, cwd: str) -> DiffBody | None:
     if not hunks:
         return None
     name = path if isinstance(path, str) else "file"
-    diff = "\n".join([f"--- a/{name}", f"+++ b/{name}", *hunks[:MAX_LINES]]) + "\n"
-    return {"kind": "diff", "diff": _closed(diff) if len(hunks) > MAX_LINES else diff, "path": name, "numbers": numbers}
+    return diff_body("\n".join([f"--- a/{name}", f"+++ b/{name}", *hunks]) + "\n", name, numbers)
+
+
+def diff_body(diff: str, path: str, numbers: bool = True) -> DiffBody:
+    """The unified ``diff`` of the file ``path``, cut to :data:`MAX_LINES` lines after its two headers."""
+    lines = diff.rstrip("\n").split("\n")
+    total = sum(not line.startswith("@@") for line in lines[2:])
+    if len(lines) > MAX_LINES + 2:
+        diff = _closed("\n".join(lines[: MAX_LINES + 2]) + "\n")
+    return {"kind": "diff", "diff": diff, "path": path, "numbers": numbers, "total": total}
 
 
 def _closed(diff: str) -> str:
@@ -247,10 +255,13 @@ def result_body(call: dict, result: dict) -> CodeBody | LinesBody | None:
         return None
     if call["name"] == "read":
         lines = output.split("\n")
-        found = [_READ_LINE.match(line) for line in lines]
-        if all(found):
-            start = int(found[0][1]) if found[0] else 1
-            return code_body("\n".join(line[m.end() :] for line, m in zip(lines, found) if m), call["input"].get("path"), start)
+        found = list(itertools.takewhile(bool, map(_READ_LINE.match, lines)))
+        if found and found[0]:
+            source = "\n".join(line[m.end() :] for line, m in zip(lines, found) if m)
+            body = code_body(source, call["input"].get("path"), int(found[0][1]))
+            if note := "\n".join(lines[len(found) :]).strip():
+                body["note"] = note
+            return body
     return text_body(output, "muted", tail=call["name"] == "bash")
 
 

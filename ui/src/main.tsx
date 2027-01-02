@@ -3,6 +3,7 @@ import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
 import { App } from "./app.tsx"
 import { connect, send } from "./connection.ts"
+import { load } from "./extensions.ts"
 import { listen } from "./keys.ts"
 import { type ToInterface, VERSION } from "./protocol.gen.ts"
 import { store } from "./store.ts"
@@ -32,6 +33,9 @@ function receive(message: ToInterface) {
       break
     case "terminal.write":
       process.stdout.write(message.data)
+      break
+    case "interfaces":
+      void load(message.modules)
       break
     case "copy":
       renderer.copyToClipboardOSC52(message.text)

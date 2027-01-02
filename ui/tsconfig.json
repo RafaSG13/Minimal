@@ -11,7 +11,8 @@
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": { "minimal/ui": ["./src/api.tsx"] }
   },
   "include": ["src", "test"]
 }

@@ -69,7 +69,7 @@ class LaunchTest(unittest.TestCase):
         status, said = self.run_with(
             f"send(type='ready', version={protocol.VERSION})\n"
             "until('activity')\nwhile until('activity')['busy']: pass\n"
-            "send(type='submit', text='/theme sea')\nuntil('submitted')\nwhile until('activity')['busy']: pass\n"
+            "send(type='submit', text='/theme sea')\nwhile not until('activity')['busy']: pass\nwhile until('activity')['busy']: pass\n"
             "send(type='submit', text='/exit')\nuntil('exit')\n"
         )
         self.assertEqual((0, ""), (status, said))
