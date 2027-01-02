@@ -35,6 +35,25 @@
 - `ctx.ui.view(render, title)` fills the screen with a panel's content until Esc.
 - `MINIMAL_HOME` names the folder to use instead of `~/.minimal`, to keep two versions of minimal apart.
 - The panel area `header`, at the start of the conversation in the place of the logo.
+
+### Changed
+
+- `Ctrl+P` lists the slash commands, with a filter. Themes are in `/theme`.
+- `/ext` shows everything a marketplace has in one list to tick, with a filter and the details of the highlighted item
+  beside it.
+- Questions and permission requests open in the place of the prompt, so the conversation stays in view.
+- In a terminal under 100 columns the sidebars are hidden until you press `Ctrl+B`.
+- Calls to `read`, `grep` and `glob` take one line; click one to see its result.
+- The title of a panel is drawn on a frame around it.
+
+### Removed
+
+- The dependency on `textual`, and `minimal.ui.tui`.
+
+## 1.2.0
+
+### Added
+
 - `minimal -p "prompt"` runs one prompt without the interface and prints the answer, for scripts and CI. Input piped to
   it is added to the prompt, and `--output json` prints the result, the error, what was denied, the session id and the
   usage. Nobody can approve anything there, so a tool call that would ask is refused unless a rule of
@@ -50,13 +69,6 @@
 
 ### Changed
 
-- `Ctrl+P` lists the slash commands, with a filter. Themes are in `/theme`.
-- `/ext` shows everything a marketplace has in one list to tick, with a filter and the details of the highlighted item
-  beside it.
-- Questions and permission requests open in the place of the prompt, so the conversation stays in view.
-- In a terminal under 100 columns the sidebars are hidden until you press `Ctrl+B`.
-- Calls to `read`, `grep` and `glob` take one line; click one to see its result.
-- The title of a panel is drawn on a frame around it.
 - A message sent while a turn runs reaches the model with the next tool results, so you can correct it without
   interrupting. If no tool runs any more it is sent when the turn ends, as before. Messages that extensions queue with
   `ctx.queue_user_message` still wait for the end of the turn.
@@ -74,10 +86,6 @@
   before. It is still left out after a change of the system prompt, the tools or the earlier messages (a mode, a
   `/reload`, a compaction), because the newest models reject it then.
 - `temperature` is no longer sent to the Claude models that refuse it.
-
-### Removed
-
-- The dependency on `textual`, and `minimal.ui.tui`.
 
 ## 1.1.1
 

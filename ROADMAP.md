@@ -13,8 +13,8 @@ How to read it:
 
 | What | State |
 | --- | --- |
-| PyPI `mnml-agent` | **1.1.1** (2027-01-01), extension API 2.6 |
-| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7; then fixes only. 2.0 (API 3.0) is on `v2` |
+| PyPI `mnml-agent` | **1.2.0** (2027-01-02), extension API 2.7 |
+| `minimal` `main` | 1.2.0; fixes only from here. 2.0 (API 3.0) is built on `v2` |
 | `minimal-marketplace` `main` | 69 items: `extensions/` 28, `tools/` 12, `widgets/` 11, `themes/` 18 (mkt#67). Own test harness (`tests/`, `scripts/check_items.py`); the Check workflow runs `ext check`, the gate and the tests against minimal `main` |
 | Install | `uv tool install mnml-agent`, or `brew install rafasg13/tap/minimal` (Anthropic provider only) |
 | CI | One ubuntu/Python 3.12 job per PR and push to `main`; ubuntu+macOS × 3.13 on tags, daily and on demand |
@@ -38,6 +38,7 @@ How to read it:
 | 1.0.0 | 2026-12-27 | 2.5 | Stability gate; full-screen `/ext`; brand and docs refresh |
 | 1.1.0 | 2026-12-27 | 2.6 | `ctx.run_process`, `ctx.ui.set_terminal_title`, lazy tools, notifications for waiting dialogs |
 | 1.1.1 | 2027-01-01 | 2.6 | Streamed text coalesced, turns saved after every request, faster `grep`/`glob`/`edit` and start |
+| 1.2.0 | 2027-01-02 | 2.7 | Reasoning and tool calls shown live, pictures, messages that steer a running turn, adaptive thinking, `minimal -p` |
 
 ## 3. API freeze (0.11.0 to 1.0.0, lifted)
 
@@ -226,11 +227,11 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 | D2 | `agents`: named agents from Markdown files, read-only ones side by side (first part of #26) | `tests/test_agents.py` |
 | D3 | `mcp`: remote servers over Streamable HTTP with `${ENV}` headers; no OAuth | `tests/test_mcp.py` against a local HTTP server |
 
-### 1.2.0 — See and steer the agent (built; release needs the maintainer's word)
+### 1.2.0 — See and steer the agent — Released 2027-01-02 (#132, #133, #134)
 
 | Step | What | Done when |
 | --- | --- | --- |
-| E0 | Claude 4.6 and later: adaptive thinking and effort instead of a token budget (the API refuses it from 4.7 on), and their reasoning sent back while the request's prefix is unchanged | `tests/test_live_turn.py` on the real SDK with a fake transport; not run against the live API |
+| E0 | Claude 4.6 and later: adaptive thinking and effort instead of a token budget (the API refuses it from 4.7 on), and their reasoning sent back while the request's prefix is unchanged | `tests/test_live_turn.py` on the real SDK with a fake transport; run against the live API before the release, on five models |
 | E1 | The model's reasoning shown live, collapsed when it ends | `LiveTranscriptTest` |
 | E2 | A tool call shown while the model writes it | `LiveTranscriptTest` |
 | E3 | Pictures: `@shot.png`, `Ctrl+V`, a dropped file | `PictureTest` |
@@ -266,7 +267,7 @@ Rules that do not change:
 
 Measured on an M-series Mac with a scripted model: 220 ms to the first paint (Textual: 275 ms) and 105 MB of memory (Textual: 52 MB).
 
-Left before 2.0: use it daily for a while; the live-API test that 1.2.0 also needs; the demos; the PyPI publisher of `mnml-agent-ui`; `--no-sources` in the Homebrew formula.
+Left before 2.0: use it daily for a while; the demos; the PyPI publisher of `mnml-agent-ui`; `--no-sources` in the Homebrew formula.
 
 Ideas for after it: packs that replace the parts of the interface itself (the card of a tool, the prompt), with the cards and colours of the first prototype as one of them; the characters that changed inside a line of a diff; fences drawn while the text streams.
 

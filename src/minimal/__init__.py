@@ -13,7 +13,7 @@ Packages, from the bottom up; a package imports only from the ones above it in t
 Extensions import only from :mod:`minimal.api`.
 """
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 
 API_VERSION = "3.0"
 """Version of :mod:`minimal.api`, separate from :data:`__version__`: ``MAJOR.MINOR``.
