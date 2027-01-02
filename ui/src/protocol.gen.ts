@@ -222,6 +222,16 @@ export type BlockAppend = {
   text: string
 }
 
+/**
+ * A finished text block with some of its parts drawn by extensions: Markdown, or the lines to show instead of it.
+ * `None`: all of it is Markdown again.
+ */
+export type BlockParts = {
+  type: "block.parts"
+  id: number
+  parts: (string | [string, string][][])[] | null
+}
+
 /** A text or thinking block is complete. */
 export type BlockDone = {
   type: "block.done"
@@ -386,6 +396,12 @@ export type Key = {
   id: string
 }
 
+/** The columns a text block has, at the start and when they change. */
+export type Width = {
+  type: "width"
+  columns: number
+}
+
 /** The user clicked something in the panel `panel`. */
 export type Action = {
   type: "action"
@@ -459,6 +475,7 @@ export type ToInterface =
   | BlockPut
   | BlockAppend
   | BlockDone
+  | BlockParts
   | BlockDrop
   | Marks
   | ScrollTo
@@ -482,6 +499,7 @@ export type FromInterface =
   | DraftChanged
   | Complete
   | Key
+  | Width
   | Action
   | DialogAnswer
   | DialogHighlight

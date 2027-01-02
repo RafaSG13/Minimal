@@ -395,6 +395,38 @@ class BridgeTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, problem):
                 make()
 
+    def test_renderers_draw_their_parts_of_a_finished_text_and_again_when_the_width_changes(self) -> None:
+        self.extension(
+            "def register(minimal):\n"
+            "    minimal.register_renderer('fence:chart', lambda ctx, b: [f\"{b['source'].strip()} {b['closed']} {b['width']}\"])\n"
+            "    minimal.register_renderer('blockquote:alert', lambda ctx, b: [(f\"{b['alert']}: {b['text']}\", 'warning')])\n"
+            "    minimal.register_renderer('fence:bad', lambda ctx, b: 1 / 0)\n"
+        )
+        source = "Before\n\n```chart\n1 2\n```\nbetween\n> [!NOTE]\n> mind the **gap**\n>\n> more\n\n```bad\nx\n```\n```py\ny\n```"
+        ui = self.start(says(source))
+        ui.send("width", columns=60)
+        ui.send("submit", text="go")
+        parts = ui.until("block.parts")["parts"]
+        self.assertEqual(
+            ["Before\n", [[["1 2 True 60", ""]]], "between", [[["note: mind the gap", "warning"]]]], parts[:4]
+        )
+        self.assertEqual(">\n> more\n\n```bad\nx\n```\n```py\ny\n```", parts[4])
+        ui.send("width", columns=40)
+        self.assertEqual([[["1 2 True 40", ""]]], ui.until("block.parts")["parts"][1])
+        self.assertIn("[extension] renderer fence:bad: division by zero", [b["text"] for b in ui.blocks() if b["kind"] == "error"])
+
+    def test_markdown_is_cut_only_around_what_can_be_drawn(self) -> None:
+        for source, kinds in (
+            ("plain\n> quote\n\n    ```chart\n", [None]),
+            ("````md\n```chart\n1\n```\n````", ["fence:md"]),
+            ("~~~chart\n1", ["fence:chart"]),
+            ("```\nno language\n```", [None]),
+            ("> [!tip] inline", ["blockquote:alert"]),
+            ("", []),
+        ):
+            with self.subTest(source):
+                self.assertEqual(kinds, [block and block["kind"] for _, block in view.split_markdown(source)])
+
     def test_every_question_of_ctx_ui_comes_back_with_its_answer(self) -> None:
         self.extension(
             "def register(minimal):\n"

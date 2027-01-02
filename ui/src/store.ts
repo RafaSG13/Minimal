@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 import type {
   Activity,
   Block,
+  BlockParts,
   Completions,
   DialogOpen,
   Draft,
@@ -30,6 +31,8 @@ export type State = {
   activity: Activity & { since: number }
   blocks: readonly Block[]
   marks: ReadonlyMap<number, string>
+  /** Finished texts with parts extensions drew, by block id. */
+  parts: ReadonlyMap<number, BlockParts["parts"]>
   panels: Readonly<Record<string, Node | null>>
   /** Open dialogs; the last one is on top. */
   dialogs: readonly DialogOpen[]
@@ -50,6 +53,7 @@ const START: State = {
   activity: { type: "activity", busy: false, turn: false, interrupting: false, elapsed: 0, progress: null, queued: [], since: 0 },
   blocks: [],
   marks: new Map(),
+  parts: new Map(),
   panels: {},
   dialogs: [],
   preview: null,
@@ -97,7 +101,7 @@ export class Store {
         break
       case "transcript.reset":
         this.where = new Map(message.blocks.map((block, index) => [block.id, index]))
-        this.set({ blocks: message.blocks, marks: new Map() })
+        this.set({ blocks: message.blocks, marks: new Map(), parts: new Map() })
         break
       case "block.put": {
         const index = this.where.get(message.block.id)
@@ -109,6 +113,9 @@ export class Store {
       }
       case "block.append":
         this.change(message.id, (block) => ("text" in block ? { ...block, text: block.text + message.text } : block))
+        break
+      case "block.parts":
+        this.set({ parts: new Map(s.parts).set(message.id, message.parts) })
         break
       case "block.done":
         this.change(message.id, (block) => ("done" in block ? { ...block, done: true } : block))

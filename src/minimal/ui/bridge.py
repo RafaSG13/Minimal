@@ -187,6 +187,14 @@ def _short_path(path: str) -> str:
     return "~" + path[len(home) :] if path == home or path.startswith(home + "/") else path
 
 
+class _DrawnText:
+    """A text block with parts an extension may draw: the parts, and what was last sent of it."""
+
+    def __init__(self, source: str) -> None:
+        self.pieces = view.split_markdown(source)
+        self.sent: list[str | list[protocol.Styled]] | None = None
+
+
 class Bridge:
     """Shows minimal through the interface at the other end of ``channel`` and does what the user asks there."""
 
@@ -222,6 +230,9 @@ class Bridge:
         self._ids = itertools.count(1)
         self._last = 0  # the id of the last block
         self._stream: tuple[str, int] | None = None  # the text or reasoning being streamed: (kind, block id)
+        self._streaming: list[str] = []  # ... and what has arrived of it
+        self._width = 0  # the columns of a text block; 0 until the interface says
+        self._texts: dict[int, _DrawnText] = {}  # block id -> a finished text with fences or alerts
         self._output: tuple[bool, int] | None = None  # the block printed text goes to: (is stderr, block id)
         self._drafts: dict[str, view.ToolDraft] = {}  # tool call id -> the call the model is still writing
         self._calls: dict[str, tuple[int, Any]] = {}  # tool call id -> (block id, body) of the calls running
@@ -331,6 +342,10 @@ class Bridge:
                 self._start(lambda: self.notify(f"Mode: {self.host.cycle_mode() or 'none'}", "info"), turn=False)
         elif name in self._keys:
             self._run_key(self._keys[name])
+
+    def _on_width(self, message: dict) -> None:
+        self._width = message["columns"]
+        self.painter.post(self._draw_texts)
 
     def _on_action(self, message: dict) -> None:
         panel = self._panels.get(message["panel"])
@@ -619,6 +634,7 @@ class Bridge:
         for problem in (*layout.problems, *key_problems):
             self._put_text("error", f"[ui] {problem}")
         self._redraw()
+        self._draw_texts()  # a reload may have brought other renderers
 
     # --- extensions' drawing code (painter thread) --------------------------------
 
@@ -710,19 +726,10 @@ class Bridge:
     def _rendered(self, call: dict, result: dict | None) -> protocol.LinesBody | None:
         """What an extension's ``tool:<name>`` renderer draws for ``call``; ``None`` for the default drawing."""
         kind = f"tool:{call['name']}"
-        spec = self.host.renderers.get(kind)
-        if spec is None:
+        if kind not in self.host.renderers:
             return None
-
-        def draw() -> protocol.LinesBody | None:
-            try:
-                lines = styled_lines(spec.render(self.host.ctx, {"kind": kind, "call": call, "result": result}))
-            except Exception as e:
-                self._report(f"renderer:{kind}", f"[extension] renderer {kind}: {e}")
-                return None
-            return view.lines_body(lines) if lines is not None else None
-
-        return self.painter.call(draw)
+        lines = self.painter.call(lambda: self._render_block({"kind": kind, "call": call, "result": result}))
+        return view.lines_body(lines) if lines is not None else None
 
     # --- transcript ---------------------------------------------------------------
 
@@ -747,17 +754,64 @@ class Bridge:
     def _close_stream(self) -> None:
         """End the text or reasoning being streamed: what comes next goes in a new block."""
         if self._stream is not None:
-            self.channel.send({"type": "block.done", "id": self._stream[1]})
+            kind, number = self._stream
+            self.channel.send({"type": "block.done", "id": number})
             self._stream = None
+            if kind == "text":
+                self._text_done(number, "".join(self._streaming))
+
+    def _text_done(self, number: int, source: str) -> None:
+        """Have the extensions' renderers draw their parts of the finished text block ``number``, if it has any."""
+        text = _DrawnText(source)
+        if any(block is not None for _, block in text.pieces):
+            self._texts[number] = text
+            self.painter.post(partial(self._draw_text, number))
+
+    def _draw_texts(self) -> None:
+        for number in list(self._texts):
+            self._draw_text(number)
+
+    def _draw_text(self, number: int) -> None:
+        """Draw the parts of a text block extensions have renderers for. On the painter thread."""
+        text = self._texts.get(number)
+        if text is None or not self._width:
+            return
+        parts: list[str | list[protocol.Styled]] = []
+        for source, block in text.pieces:
+            lines = self._render_block({**block, "width": self._width}) if block is not None else None
+            if lines is not None:
+                parts.append(view.wire_lines(lines))
+            elif parts and isinstance(parts[-1], str):
+                parts[-1] += "\n" + source
+            else:
+                parts.append(source)
+        drawn = parts if any(not isinstance(part, str) for part in parts) else None
+        if drawn != text.sent:
+            text.sent = drawn
+            self.channel.send({"type": "block.parts", "id": number, "parts": drawn})
+
+    def _render_block(self, block: dict) -> list[StyledLine] | None:
+        """What the extension's renderer of ``block["kind"]`` draws; ``None`` for the default drawing."""
+        kind = block["kind"]
+        spec = self.host.renderers.get(kind)
+        if spec is None:
+            return None
+        try:
+            return styled_lines(spec.render(self.host.ctx, block))
+        except Exception as e:
+            self._report(f"renderer:{kind}", f"[extension] renderer {kind}: {e}")
+            return None
 
     def _streamed(self, kind: str, chunk: str) -> None:
         with self._transcript:
             if self._stream is not None and self._stream[0] == kind:
+                self._streaming.append(chunk)
                 self.channel.send({"type": "block.append", "id": self._stream[1], "text": chunk})
                 return
             self._close_stream()
             number = self._put({"kind": kind, "text": chunk, "done": False})
             self._stream = (kind, number)
+            self._streaming = [chunk]
             if kind == "text":
                 self._message_blocks.setdefault(len(self.host.messages), number)  # appended when the reply ends
 
@@ -790,6 +844,7 @@ class Bridge:
 
         with self._transcript:
             self._stream = self._output = None
+            self._texts.clear()
             self._drafts.clear()
             self._message_blocks.clear()
             self._tool_blocks.clear()
@@ -823,6 +878,9 @@ class Bridge:
                         result = {"is_error": False, **part}
                         block["body"] = self._rendered(call, result) or view.result_body(call, result) or block["body"]
             self.channel.send({"type": "transcript.reset", "blocks": blocks})
+            for block in blocks:
+                if block["kind"] == "text":
+                    self._text_done(block["id"], block["text"])
             self._send_marks()
 
     def _block_of(self, index: int) -> int | None:

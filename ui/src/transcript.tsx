@@ -1,15 +1,19 @@
 /** The conversation: what the user said, what the model answers and what its tools do. */
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { memo, useEffect, useRef, useState } from "react"
+import { send } from "./connection.ts"
 import { isKey, useKeys } from "./keys.ts"
 import { Card, Lines, Pieces, Spinner, useColors, useSyntax } from "./kit.tsx"
-import type { Block, CodeBody, DiffBody, LinesBody, ThinkingBlock, ToolBlock } from "./protocol.gen.ts"
+import type { Block, CodeBody, DiffBody, LinesBody, TextBlock, ThinkingBlock, ToolBlock } from "./protocol.gen.ts"
 import { store, useStore } from "./store.ts"
 
 /** Tools that only look: one line each, and their output on a click. */
 const LOOKS: Record<string, true> = { read: true, grep: true, glob: true }
 /** Characters of the reasoning shown while it arrives. */
 const THINKING_TAIL = 500
+/** Columns at each side of the conversation, and of the model's text inside it. */
+const PADDING = 1
+const TEXT_PADDING = 2
 /** Languages by file extension, where the two differ. */
 const LANGUAGES: Record<string, string> = {
   ts: "typescript", tsx: "typescript", mts: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", md: "markdown",
@@ -47,7 +51,8 @@ export function Transcript() {
   return (
     <scrollbox
       ref={scroll} flexGrow={1} flexBasis={0} stickyScroll stickyStart="bottom" focusable={false}
-      contentOptions={{ gap: compact ? 0 : 1, paddingLeft: 1, paddingRight: 1, paddingTop: 1, paddingBottom: 1 }}
+      contentOptions={{ gap: compact ? 0 : 1, padding: PADDING }}
+      onSizeChange={() => scroll.current && send({ type: "width", columns: scroll.current.width - 2 * (PADDING + TEXT_PADDING) - 1 })}
       verticalScrollbarOptions={{ trackOptions: { foregroundColor: color("border"), backgroundColor: color("background") } }}
     >
       <Header />
@@ -89,9 +94,26 @@ const Entry = memo(function Entry({ block }: { block: Block }) {
   )
 })
 
-function Body({ block }: { block: Block }) {
+/** What the model wrote; once it is finished, with the parts extensions drew in their place. */
+function Text({ block }: { block: TextBlock }) {
   const color = useColors()
   const style = useSyntax()
+  const parts = useStore((s) => s.parts.get(block.id)) ?? [block.text]
+  return (
+    <box paddingLeft={TEXT_PADDING} paddingRight={TEXT_PADDING} gap={1}>
+      {parts.map((part, i) =>
+        typeof part === "string" ? (
+          <markdown key={i} content={part} streaming={!block.done} syntaxStyle={style} fg={color("foreground")} conceal tableOptions={{ style: "columns" }} />
+        ) : (
+          <box key={i}><Lines lines={part} /></box>
+        ),
+      )}
+    </box>
+  )
+}
+
+function Body({ block }: { block: Block }) {
+  const color = useColors()
   switch (block.kind) {
     case "user":
       return (
@@ -102,11 +124,7 @@ function Body({ block }: { block: Block }) {
         </box>
       )
     case "text":
-      return (
-        <box paddingLeft={2} paddingRight={2}>
-          <markdown content={block.text} streaming={!block.done} syntaxStyle={style} fg={color("foreground")} conceal tableOptions={{ style: "columns" }} />
-        </box>
-      )
+      return <Text block={block} />
     case "thinking":
       return <Thinking block={block} />
     case "tool":

@@ -1148,8 +1148,8 @@ class Registry:
         call to that tool). ``render(ctx, block)`` returns ``None`` to keep the default drawing, a
         ``str`` or a list of lines (as for :meth:`register_panel`). ``block`` is:
 
-        - ``fence:<language>``: ``{"kind", "language", "source", "closed", "width"}``; while the
-          fence still streams, ``source`` holds only its complete lines.
+        - ``fence:<language>``: ``{"kind", "language", "source", "closed", "width"}``; it is called once the
+          text is finished, so ``closed`` is always true.
         - ``blockquote:alert``: ``{"kind", "alert", "text", "width"}`` with ``alert`` one of ``note``,
           ``tip``, ``important``, ``warning``, ``caution`` and ``text`` the first paragraph after the marker.
         - ``tool:<name>``: ``{"kind", "call", "result"}``; ``result`` is ``None`` when the call is shown

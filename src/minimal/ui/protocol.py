@@ -271,6 +271,15 @@ class BlockAppend(TypedDict):
     text: str
 
 
+class BlockParts(TypedDict):
+    """A finished text block with some of its parts drawn by extensions: Markdown, or the lines to show instead of it.
+    ``None``: all of it is Markdown again."""
+
+    type: Literal["block.parts"]
+    id: int
+    parts: list[str | list[Styled]] | None
+
+
 class BlockDone(TypedDict):
     """A text or thinking block is complete."""
 
@@ -428,6 +437,7 @@ ToInterface = (
     | BlockPut
     | BlockAppend
     | BlockDone
+    | BlockParts
     | BlockDrop
     | Marks
     | ScrollTo
@@ -488,6 +498,13 @@ class Key(TypedDict):
     id: str
 
 
+class Width(TypedDict):
+    """The columns a text block has, at the start and when they change."""
+
+    type: Literal["width"]
+    columns: int
+
+
 class Action(TypedDict):
     """The user clicked something in the panel ``panel``."""
 
@@ -532,5 +549,5 @@ class Quit(TypedDict):
     type: Literal["quit"]
 
 
-FromInterface = Ready | Submit | DraftChanged | Complete | Key | Action | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
+FromInterface = Ready | Submit | DraftChanged | Complete | Key | Width | Action | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
 """Every message the interface sends."""

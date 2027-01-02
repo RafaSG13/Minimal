@@ -45,6 +45,55 @@ def wire_lines(lines: list[StyledLine]) -> list[Styled]:
     return [[(text, wire_style(style)) for text, style in line] for line in lines]
 
 
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
+_ALERT = re.compile(r" {0,3}>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", re.I)
+_QUOTED = re.compile(r" {0,3}> ?(.*)$")
+_INLINE = re.compile(r"(\*\*|__|`)(.+?)\1|!?\[([^\]]*)\]\([^)]*\)")
+
+
+def split_markdown(source: str) -> list[tuple[str, dict | None]]:
+    """``source`` cut around the parts a renderer may draw (``Registry.register_renderer``): ``(Markdown, block)`` with
+    what its renderer gets, less the width; ``None`` for the rest. A fence that is not closed ends with the text."""
+    pieces: list[tuple[str, dict | None]] = []
+    rest: list[str] = []
+
+    def add(lines: list[str], block: dict) -> None:
+        if any(line.strip() for line in rest):
+            pieces.append(("\n".join(rest), None))
+        rest.clear()
+        pieces.append(("\n".join(lines), block))
+
+    lines = source.split("\n")
+    at = 0
+    while at < len(lines):
+        start = at
+        at += 1
+        if fence := _FENCE.match(lines[start]):
+            mark = fence[1]
+            closing = re.compile(rf" {{0,3}}{mark[0]}{{{len(mark)},}}\s*$")
+            while at < len(lines) and not closing.match(lines[at]):
+                at += 1
+            body = "".join(line + "\n" for line in lines[start + 1 : at])
+            at += 1
+            if fence[2] and body.strip():
+                language = fence[2].lower()
+                add(lines[start:at], {"kind": f"fence:{language}", "language": language, "source": body, "closed": True})
+            else:
+                rest += lines[start:at]
+        elif alert := _ALERT.match(lines[start]):
+            said = [alert[2]] if alert[2] else []
+            while at < len(lines) and (quoted := _QUOTED.match(lines[at])) and quoted[1].strip():
+                said.append(quoted[1].strip())
+                at += 1
+            plain = _INLINE.sub(lambda m: m[2] or m[3] or "", " ".join(said))
+            add(lines[start:at], {"kind": "blockquote:alert", "alert": alert[1].lower(), "text": plain})
+        else:
+            rest.append(lines[start])
+    if any(line.strip() for line in rest):
+        pieces.append(("\n".join(rest), None))
+    return pieces
+
+
 def node(component: Component, actions: dict[str, Click]) -> Node:
     """``component`` as the protocol has it. What its parts call is added to ``actions`` under the name the interface
     sends back."""
