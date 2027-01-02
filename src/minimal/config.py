@@ -105,7 +105,7 @@ def _is_max_tokens(value: object) -> bool:
     )
 
 
-UI_AREAS = ("top", "bottom", "sidebar", "left", "footer")
+UI_AREAS = ("header", "top", "bottom", "sidebar", "left", "footer")
 """Where a panel can be placed in the terminal UI (``ui.widgets``; :data:`~minimal.extensions.registry.WIDGET_AREAS`)."""
 
 UI_STATUS_SIDES = ("left", "right")

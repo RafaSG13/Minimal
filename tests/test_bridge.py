@@ -206,7 +206,7 @@ class BridgeTest(BridgeBase):
             "    done = []\n"
             "    def render(ctx):\n"
             "        return ui.column(\n"
-            "            ui.progress(1, 4, '25%', 'success'), None, [('plain', 'dim')],\n"
+            "            ui.progress(1, 4, '25%', 'success'), None, ('plain', 'dim'),\n"
             "            ui.row(ui.button('stop', lambda ctx: done.append('a'), key='a'), ui.button('stop', lambda ctx: done.append('b'), key='b')),\n"
             "            ui.grid(['x', ('y', '$code')], 2, lambda ctx, index: done.append(index)),\n"
             "            ui.table([['name', ('3', 'dim')]]), ui.chart([1, 2]), ui.button('boom', lambda ctx: 1 / 0), ' '.join(map(str, done)) or None)\n"

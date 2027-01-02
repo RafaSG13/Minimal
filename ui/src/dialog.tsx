@@ -21,7 +21,8 @@ function useDialogKeys(handler: (key: KeyEvent) => boolean) {
 }
 
 export function Dialog({ dialog, top }: { dialog: DialogOpen; top: boolean }) {
-  return <OnTop value={top}><box flexShrink={0} visible={top}><Kind dialog={dialog} /></box></OnTop>
+  const place = dialog.kind === "view" ? ({ position: "absolute", top: 0, left: 0, zIndex: 1 } as const) : { flexShrink: 0 }
+  return <OnTop value={top}><box {...place} visible={top}><Kind dialog={dialog} /></box></OnTop>
 }
 
 function Kind({ dialog }: { dialog: DialogOpen }) {
@@ -219,7 +220,7 @@ function View({ dialog, answer }: Props) {
   const content = node ? <PanelContent panel={name} node={node} width={width - 4} height={height - 2} close={(value = null) => answer(value)} /> : null
   return (
     <box
-      position="absolute" top={0} left={0} width={width} height={height} zIndex={1} backgroundColor={color("background")} paddingLeft={1} paddingRight={1}
+      width={width} height={height} backgroundColor={color("background")} paddingLeft={1} paddingRight={1}
       border borderStyle="rounded" borderColor={color("border")} title={dialog.title ? ` ${dialog.title} ` : undefined} bottomTitle=" esc closes " bottomTitleAlignment="right"
     >
       <InView value={useContext(OnTop)}>

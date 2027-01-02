@@ -1,17 +1,16 @@
 /** The screen: the conversation, the prompt and the status line, and around them what extensions add. */
 import { useBlur, useFocus, useRenderer, useSelectionHandler, useTerminalDimensions } from "@opentui/react"
 import { Fragment, useEffect, useRef, useState } from "react"
+import { Area } from "./areas.tsx"
 import { Composer } from "./composer.tsx"
 import { send } from "./connection.ts"
 import { Dialog } from "./dialog.tsx"
 import { isKey, useKeys } from "./keys.ts"
-import { Card, Pieces, useColors } from "./kit.tsx"
-import { Measured, PanelContent } from "./node.tsx"
-import type { Node, Placement, Styled } from "./protocol.gen.ts"
+import { Pieces, useColors } from "./kit.tsx"
+import type { Styled } from "./protocol.gen.ts"
 import { store, useStore } from "./store.ts"
 import { Transcript } from "./transcript.tsx"
 
-const SIDEBAR = 40
 /** Columns under which the sidebars make room for the conversation, until the user asks for them. */
 const WIDE = 100
 /** The smallest screen everything fits in. */
@@ -73,34 +72,6 @@ export function App() {
       {dialogs.filter(({ kind }) => kind === "view").map((open) => <Dialog key={open.id} dialog={open} top={open === dialog} />)}
       <Notices />
     </box>
-  )
-}
-
-/** The panels of an area; nothing if none has anything to show. */
-function Area({ name, side }: { name: string; side?: boolean }) {
-  const layout = useStore((s) => s.layout)
-  const panels = useStore((s) => s.panels)
-  const shown = (layout?.areas[name] ?? []).flatMap((placement) => {
-    const content = panels[placement.name]
-    return content ? [<Panel key={placement.name} placement={placement} node={content} />] : []
-  })
-  if (!shown.length) return null
-  if (!side) return <box flexShrink={0} paddingLeft={1} paddingRight={1}>{shown}</box>
-  return <scrollbox width={layout?.sidebar_width ?? SIDEBAR} flexGrow={0} flexShrink={0} focusable={false} contentOptions={{ gap: 1, paddingTop: 1, paddingRight: 1 }}>{shown}</scrollbox>
-}
-
-function Panel({ placement, node }: { placement: Placement; node: Node }) {
-  const color = useColors()
-  const [open, setOpen] = useState(!placement.collapsed)
-  useEffect(() => setOpen(!placement.collapsed), [placement.collapsed])
-  const rows = placement.height && Math.max(1, placement.height - (placement.title ? 2 : 0)) // the card is part of it
-  const content = <Measured height={rows ?? undefined}>{(width) => <PanelContent panel={placement.name} node={node} width={width} />}</Measured>
-  if (!placement.title) return content
-  const mark = placement.collapsible ? (open ? "▾ " : "▸ ") : ""
-  return (
-    <Card title={<span fg={color("muted")}>{mark}{placement.title}</span>} fold={placement.collapsible ? () => setOpen(!open) : undefined}>
-      {open ? content : null}
-    </Card>
   )
 }
 

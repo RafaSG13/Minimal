@@ -55,7 +55,7 @@ def component_of(value: Any) -> Component | None:
     """
     if value is None or isinstance(value, Component):
         return value
-    lines = styled_lines(value)
+    lines = styled_lines([value] if isinstance(value, tuple) else value)  # a (text, style) pair is one line
     return Component("lines", {"lines": lines}) if lines else None
 
 
@@ -87,7 +87,7 @@ def row(*children: Any) -> Component:
 
 def text(value: Any) -> Component:
     """Styled text: what a panel may return as it is, to put next to other components."""
-    return Component("lines", {"lines": styled_lines(value) or []})
+    return component_of(value) or Component("lines", {"lines": []})
 
 
 def progress(value: float, total: float = 1.0, label: str = "", style: str = "accent") -> Component:

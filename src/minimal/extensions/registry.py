@@ -132,7 +132,8 @@ EVENTS = (
 """Events an extension can subscribe to with ``on``."""
 
 WIDGET_AREAS = config.UI_AREAS
-"""Where an extension panel can be placed in the terminal UI: above the transcript (``top``), below it
+"""Where an extension panel can be placed in the terminal UI: at the start of the
+conversation in the place of the logo (``header``), above the transcript (``top``), below it
 (``bottom``), in the ``sidebar`` (on the right unless ``ui.sidebar`` says otherwise), in a sidebar on the ``left``,
 or under the status line (``footer``)."""
 

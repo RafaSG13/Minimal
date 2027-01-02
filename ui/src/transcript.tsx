@@ -1,6 +1,7 @@
 /** The conversation: what the user said, what the model answers and what its tools do. */
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { memo, useEffect, useRef, useState } from "react"
+import { Area } from "./areas.tsx"
 import { send } from "./connection.ts"
 import { isKey, useKeys } from "./keys.ts"
 import { Card, Lines, Pieces, Spinner, useColors, useSyntax } from "./kit.tsx"
@@ -64,7 +65,7 @@ export function Transcript() {
       onSizeChange={() => scroll.current && send({ type: "width", columns: scroll.current.width - 2 * (PADDING + TEXT_PADDING) - 1 })}
       verticalScrollbarOptions={{ trackOptions: { foregroundColor: color("border"), backgroundColor: color("background") } }}
     >
-      <Header />
+      <Area name="header" otherwise={<Header />} />
       {blocks.map((block) => <Entry key={block.id} block={block} />)}
     </scrollbox>
   )
