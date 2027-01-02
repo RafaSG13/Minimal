@@ -1,0 +1,18 @@
+CHANGELOG.md
+  h_e81853c41416fb 38-56
+ROADMAP.md
+  h_e81853c41416fb 16-17,41,230,234,270
+src/minimal/__init__.py
+  h_e81853c41416fb 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "56f6bc4438e710761285ca5be50760541c937002",
+  "prompts": {},
+  "humans": {
+    "h_e81853c41416fb": {
+      "author": "RafaSG13 <rafasrrg13@gmail.com>"
+    }
+  }
+}
