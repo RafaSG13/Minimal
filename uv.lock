@@ -940,6 +940,7 @@ name = "mnml-agent"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "mnml-agent-ui" },
 ]
 
 [package.optional-dependencies]
@@ -967,6 +968,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=2.3.0,<3" },
     { name = "google-genai", marker = "extra == 'all'", specifier = ">=2.34.0,<3" },
     { name = "google-genai", marker = "extra == 'gemini'", specifier = ">=2.34.0,<3" },
+    { name = "mnml-agent-ui", editable = "ui/package" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=3.49.0,<4" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3.49.0,<4" },
 ]
@@ -979,6 +981,11 @@ dev = [
     { name = "pillow", specifier = ">=10" },
     { name = "ruff", specifier = ">=0.15" },
 ]
+
+[[package]]
+name = "mnml-agent-ui"
+version = "1.0"
+source = { editable = "ui/package" }
 
 [[package]]
 name = "mypy"
