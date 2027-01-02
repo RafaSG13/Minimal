@@ -47,25 +47,26 @@ def _restore_terminal(mode: list | None) -> None:
 
 
 def interface_command() -> list[str]:
-    """The command line of the interface: ``$MINIMAL_UI``, the installed ``mnml-agent-ui``, or the sources of this checkout.
+    """The command line of the interface: ``$MINIMAL_UI``, the sources of this checkout, or the installed ``mnml-agent-ui``.
 
     Raises:
         ValueError: if there is none.
     """
     if given := os.environ.get(COMMAND_VARIABLE):
         return [given]
-    try:
-        from mnml_agent_ui import binary  # type: ignore[import-not-found]  # a package of its own, one per platform
-    except ImportError:
-        pass
-    else:
-        return [str(binary())]
     sources = Path(__file__).resolve().parents[3] / "ui"
     bun = sources / "node_modules" / ".bin" / "bun"
     if bun.exists():
         return [str(bun), str(sources / "src" / "main.tsx")]
     if (sources / "package.json").exists():
         raise ValueError(f"the interface's packages are not installed: run `npm install` in {sources}")
+    try:
+        from mnml_agent_ui import binary
+    except ImportError:
+        pass
+    else:
+        if (program := binary()) is not None:
+            return [str(program)]
     raise ValueError("the terminal interface is not installed: reinstall mnml-agent, which brings mnml-agent-ui")
 
 

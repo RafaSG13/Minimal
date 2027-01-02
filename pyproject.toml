@@ -21,6 +21,8 @@ classifiers = [
 ]
 dependencies = [
     "anthropic>=2.3.0,<3",
+    # The terminal interface. Its major version is that of the protocol the two speak (minimal.ui.protocol.VERSION).
+    "mnml-agent-ui>=1.0,<2",
 ]
 
 [project.optional-dependencies]
@@ -54,6 +56,10 @@ line-length = 120
 # The rule set that was ruff's default at 0.15; newer releases enable many more by default.
 select = ["E4", "E7", "E9", "F"]
 
+[tool.uv.sources]
+# Without the program: a checkout runs the interface from ui/ (npm install).
+mnml-agent-ui = { path = "ui/package", editable = true }
+
 [tool.hatch.version]
 path = "src/minimal/__init__.py"
 
@@ -61,7 +67,7 @@ path = "src/minimal/__init__.py"
 packages = ["src/minimal"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["assets/demos"]
+exclude = ["/assets/demos", "/ui"]
 
 [build-system]
 requires = ["hatchling"]

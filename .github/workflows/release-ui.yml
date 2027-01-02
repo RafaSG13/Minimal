@@ -1,0 +1,67 @@
+name: Release the interface
+# Publishes mnml-agent-ui (ui/package) to PyPI, apart from minimal and before it: push the tag ui-vX.Y once the version in
+# ui/package/pyproject.toml is X.Y. Run by hand it builds and tests the wheels without publishing them.
+on:
+  push:
+    tags: ["ui-v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#ui-v}\"" ui/package/pyproject.toml
+      - run: npm ci
+        working-directory: ui
+      - run: uv run --no-project scripts/build_ui.py
+      - run: uv build --wheel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interface
+          path: dist-ui/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minimal
+          path: dist/*.whl
+  smoke:
+    # Every wheel on its own platform, in a terminal.
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: wheels
+      - run: |
+          uv venv /tmp/user
+          uv pip install --python /tmp/user/bin/python --no-sources --find-links wheels/interface wheels/minimal/*.whl
+      - run: uv run --no-project scripts/smoke_ui.py /tmp/user/bin/minimal
+  publish:
+    if: github.ref_type == 'tag'
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: interface
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc -p .",
-    "test": "bun test",
-    "build": "bun build --compile --minify src/main.tsx --outfile dist/minimal-ui"
+    "test": "bun test"
   },
   "dependencies": {
     "@opentui/core": "0.9.19",

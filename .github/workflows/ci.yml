@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: RafaSG13/minimal-marketplace
+          # The branch the items for this minimal are in.
+          ref: ${{ (github.ref_name == 'v2' || github.base_ref == 'v2') && 'v2' || 'main' }}
           path: marketplace
           persist-credentials: false
       - run: uv run coverage run -m unittest discover -s tests
@@ -44,6 +46,36 @@ jobs:
       - run: uv run --no-project --with-editable "${{ github.workspace }}[all]" python -m unittest discover -s tests
         working-directory: marketplace
       - run: uv run minimal ext check --install-deps marketplace
+  interface:
+    # The terminal interface (ui/): types, tests, and the built wheels used in a real terminal, as a user would have them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+      - run: npm ci
+        working-directory: ui
+      - run: node_modules/.bin/tsc -p .
+        working-directory: ui
+      - run: node_modules/.bin/bun test
+        working-directory: ui
+      - run: uv run --no-project scripts/build_ui.py linux-x64
+      - run: uv build --wheel
+      - run: |
+          uv venv /tmp/user
+          uv pip install --python /tmp/user/bin/python --no-sources --find-links dist-ui dist/*.whl
+      - run: python3 scripts/smoke_ui.py /tmp/user/bin/minimal
+      - uses: actions/checkout@v7
+        with:
+          repository: RafaSG13/minimal-marketplace
+          ref: ${{ (github.ref_name == 'v2' || github.base_ref == 'v2') && 'v2' || 'main' }}
+          path: marketplace
+          persist-credentials: false
+      - name: Types of the ui.tsx of the marketplace's items
+        run: python3 scripts/check_tsx.py marketplace
   matrix:
     # The newest Python on each OS (`check` covers ubuntu with 3.12): on tags (release.yml calls this workflow),
     # daily and on demand; not on pull requests or pushes to main.
@@ -67,6 +99,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: RafaSG13/minimal-marketplace
+          # The branch the items for this minimal are in.
+          ref: ${{ (github.ref_name == 'v2' || github.base_ref == 'v2') && 'v2' || 'main' }}
           path: marketplace
           persist-credentials: false
       - run: uv run python -m unittest discover -s tests

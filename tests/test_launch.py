@@ -7,6 +7,7 @@ import io
 import os
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -30,6 +31,15 @@ def until(type):
         m = json.loads(line)
         if m["type"] == type: return m
 """
+
+
+class PackageTest(unittest.TestCase):
+    def test_minimal_asks_for_the_interface_that_speaks_its_protocol(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        interface = tomllib.loads((root / "ui" / "package" / "pyproject.toml").read_text())["project"]
+        self.assertEqual(str(protocol.VERSION), interface["version"].split(".")[0])
+        asked = tomllib.loads((root / "pyproject.toml").read_text())["project"]["dependencies"]
+        self.assertIn(f"mnml-agent-ui>={protocol.VERSION}.0,<{protocol.VERSION + 1}", asked)
 
 
 class LaunchTest(unittest.TestCase):
