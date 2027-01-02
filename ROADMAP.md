@@ -13,8 +13,8 @@ How to read it:
 
 | What | State |
 | --- | --- |
-| PyPI `mnml-agent` | **1.1.0** (2026-12-27), extension API 2.6 |
-| `minimal` `main` | 1.1.0 plus the unreleased 1.1.1 changes of §6 (#130). API 2.6 |
+| PyPI `mnml-agent` | **1.1.1** (2027-01-01), extension API 2.6 |
+| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7 |
 | `minimal-marketplace` `main` | 69 items: `extensions/` 28, `tools/` 12, `widgets/` 11, `themes/` 18 (mkt#67). Own test harness (`tests/`, `scripts/check_items.py`); the Check workflow runs `ext check`, the gate and the tests against minimal `main` |
 | Install | `uv tool install mnml-agent`, or `brew install rafasg13/tap/minimal` (Anthropic provider only) |
 | CI | One ubuntu/Python 3.12 job per PR and push to `main`; ubuntu+macOS × 3.13 on tags, daily and on demand |
@@ -37,6 +37,7 @@ How to read it:
 | 0.11.0 | 2026-12-06 | 2.5 | API freeze (golden surface test), `/ext` lists items the marketplace dropped, default retry of transient errors, `/help [filter]` with key bindings, `set_command_wrapper` |
 | 1.0.0 | 2026-12-27 | 2.5 | Stability gate; full-screen `/ext`; brand and docs refresh |
 | 1.1.0 | 2026-12-27 | 2.6 | `ctx.run_process`, `ctx.ui.set_terminal_title`, lazy tools, notifications for waiting dialogs |
+| 1.1.1 | 2027-01-01 | 2.6 | Streamed text coalesced, turns saved after every request, faster `grep`/`glob`/`edit` and start |
 
 ## 3. API freeze (0.11.0 to 1.0.0, lifted)
 
@@ -207,7 +208,7 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 | C6 | `worktrees`: `worktree_task` sub-agent in its own git worktree and branch, `/worktrees` | `tests/test_worktrees.py` on a real repo |
 | C7 | `cost_budget`: per-session spend limit, `/budget`; `usage` shares the vendored `prices` block | `tests/test_cost_budget.py`, `tests/test_usage.py` |
 
-### 1.1.1 — Speed and durability (merged: #130; release pending, needs the maintainer's word)
+### 1.1.1 — Speed and durability — Released 2027-01-01 (#130, #131)
 
 | Step | What | Done when |
 | --- | --- | --- |
@@ -225,21 +226,19 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 | D2 | `agents`: named agents from Markdown files, read-only ones side by side (first part of #26) | `tests/test_agents.py` |
 | D3 | `mcp`: remote servers over Streamable HTTP with `${ENV}` headers; no OAuth | `tests/test_mcp.py` against a local HTTP server |
 
-### Next: 1.2.0 — See and steer the agent (proposed)
+### 1.2.0 — See and steer the agent (built; release needs the maintainer's word)
 
-What a user of the terminal UI misses most. "Gap" is what the code does today, checked on 2026-12-31. Size: S, M or L.
+| Step | What | Done when |
+| --- | --- | --- |
+| E0 | Claude 4.6 and later: adaptive thinking and effort instead of a token budget (the API refuses it from 4.7 on), and their reasoning sent back while the request's prefix is unchanged | `tests/test_live_turn.py` on the real SDK with a fake transport; not run against the live API |
+| E1 | The model's reasoning shown live, collapsed when it ends | `LiveTranscriptTest` |
+| E2 | A tool call shown while the model writes it | `LiveTranscriptTest` |
+| E3 | Pictures: `@shot.png`, `Ctrl+V`, a dropped file | `PictureTest` |
+| E4 | A message sent during a turn reaches the model with the next tool results | `LoopTest`, `LiveTranscriptTest` |
+| E5 | Default output limit per model | `AnthropicModelsTest` |
+| E6 | The guide to writing extensions is a file the model reads when it needs it | `tests/test_prompt.py` |
 
-| Step | What | Gap | Size | Done when |
-| --- | --- | --- | --- | --- |
-| E1 | Show the model's thinking while it streams, collapsed when it ends | Thinking is requested and stored, but never drawn | M | a reply with thinking shows it live; history redraws it collapsed |
-| E2 | Show a tool call while the model writes it (path and size of a `write`) | Only text is streamed: a long `write` is a spinner until it is complete | M | the block appears before the call is complete |
-| E3 | Attach pictures: `@shot.png` and paste | `@file` says "binary file, not attached"; only the model's `read` can see a picture | M | the image block reaches each built-in provider |
-| E4 | Steer: a message sent during a turn reaches the model with the next tool results | Messages wait until the turn ends | M | the text is in the next request, and history stays valid |
-| E5 | Default output limit per model | 8192 tokens for every Anthropic model; a longer `write` is cut and retried in parts | S | the default follows the model; `max_tokens` still wins |
-| E6 | Instructions for writing extensions loaded on demand | 5690 characters in every request, against 1311 of the base prompt | S | the section is a pointer; `creator` and `/reload` still work |
-| E7 | The mode's note leaves the system prompt | Switching mode changes the system prompt, so the cached history is lost | S | the system prompt is the same in every mode |
-
-E3 and E4 may need API additions (2.7).
+**E7, mode changes without losing the cache: not built.** The mode's note is only half of it. A mode also hides tools, and the tool list comes before everything else in the cached prompt, so moving the note alone changes nothing. It needs both: offer every tool in every mode (a blocked one answers with an error) and put the note in the conversation. The cost is a model in `plan` that sees tools it may not use. On the newest Claude models a mode change also drops the earlier reasoning, which makes it worth more than before. Decision pending (§7).
 
 ### Then: 1.3.0 — Automation and structure (proposed)
 
@@ -327,6 +326,8 @@ Not built: `notifications` (`ui.notify` covers turn ends and waiting dialogs).
 
 ## 7. Open decisions and risks
 
+- **Modes and the prompt cache (E7).** Offer every tool in every mode and refuse the blocked ones at call time, or keep hiding them and pay for reading the history again at each mode change.
+- **Context windows.** `providers/windows.py` says 200K for every Claude model; Claude 4.6 and later have 1M. Correcting it makes `compact` start five times later, so requests get larger and cost more. Decide together with a limit in tokens for `compact`.
 - **Non-interactive mode (F1): approved 2027-01-01.** Print mode was removed on purpose (commit `7e0ced1`); it comes back denying by default: what would ask is refused unless `permissions.allow` passes it. Evaluations (F6) and remote approvals wait on it.
 - **`.minimal/**` and `/trust`.** The core snapshots only `.minimal/extensions`; any feature that executes a file from the repository goes through `data_dir` or `/trust`.
 - **Static audit** (`audit.py`) is name-based and evadable; `/trust` says so. Not a sandbox.

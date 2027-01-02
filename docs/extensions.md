@@ -267,7 +267,7 @@ Tools, commands, event payloads, widgets and status segments receive a `Context`
 | `focus_composer()`               | API 2.4. Gives the focus to the prompt box and ends a `hold`. Safe from any thread |
 | `ui.set_terminal_title(text)`    | API 2.6. Sets the terminal window's title and returns whether it was written (`False`: no terminal). `text` becomes one printable line: other characters become spaces, whitespace runs collapse and anything over 200 characters is cut to 199 and `…`. The first call saves the user's title and minimal gives it back on exit; `None` gives it back at once. Safe from any thread |
 | `use_provider(name, model=None)` | Switches provider (and model, default its default) from the next request on, keeping the conversation; `ValueError` if unknown or without credentials |
-| `queue_user_message(text)`       | Sends `text` as the user's next message once the turn or command in progress ends (at once if nothing is running); `/…` runs a command. It does not steer the turn in progress |
+| `queue_user_message(text)`       | Sends `text` as the user's next message once the turn or command in progress ends (at once if nothing is running); `/…` runs a command. It does not steer the turn in progress (a message the user types then does) |
 
 `ctx.ui` asks through whatever is showing minimal (the terminal UI or the plain terminal). Every method that waits takes the keyword `timeout` (API 2.4): a number of seconds > 0 after which the dialog closes and the method returns what a cancel returns, so a tool or timer never hangs on a user who walked away. `None` (the default) waits for ever and anything else is a `ValueError`. The plain terminal honours it only when stdin is a terminal.
 
@@ -457,7 +457,7 @@ The system prompt is made of named sections joined by blank lines, in this order
 | -------------- | ------------------------------------------------------------------------------------------------- |
 | `base`         | The base prompt: `core/prompt.md`, or the `prompt.base` file of the [settings](settings.md)      |
 | `environment`  | `Working directory: …` and today's date                                                           |
-| `extending`    | How to extend minimal (where extensions go, the API)                                              |
+| `extending`    | That minimal can be extended, where extensions go, and the guide to read before writing one       |
 | `instructions` | Each `prompt.files` file that exists (default `AGENTS.md`), as `Project instructions (<name>): …` |
 | `append`       | Each `prompt.append` setting                                                                      |
 
@@ -698,7 +698,7 @@ Import from `minimal.api` only; these names stay put when internal modules move.
 
 ## API versions
 
-`minimal.api` and the `Extension`/`Context` objects it exports are versioned apart from minimal itself: `API_VERSION` is `MAJOR.MINOR` (this minimal: `2.6`). A minor version only adds names or members; a major version changes or removes something. A minimal release that leaves the API alone does not change it, so extensions do not need touching for it.
+`minimal.api` and the `Extension`/`Context` objects it exports are versioned apart from minimal itself: `API_VERSION` is `MAJOR.MINOR` (this minimal: `2.7`). A minor version only adds names or members; a major version changes or removes something. A minimal release that leaves the API alone does not change it, so extensions do not need touching for it.
 
 API 1.1 added the events `session_start`, `session_switch`, `turn_start`, `before_request`, `after_response`, `shutdown` and `provider_error`, `minimal.on_dispose`, `minimal.data_dir`, `ctx.notify`, `ctx.use_provider`, `ctx.queue_user_message`, and request options: `Provider.stream(..., options=None)` (`max_tokens`, `temperature`; passed only when set, so older providers keep working) and `ctx.complete(..., options=None)`. An extension using any of them declares `__api__ = "1.1"`.
 
@@ -731,6 +731,8 @@ API 2.4 added, for agent-heavy and housekeeping extensions: `cwd`, `reasoning_ef
 API 2.5 added `minimal.set_command_wrapper(fn)` (`Registry.command_wrapper`): a hook that rewrites the argv of every `bash` call, for sandboxes. An extension using it declares `__api__ = "2.5"`.
 
 API 2.6 added `ctx.run_process(argv, *, timeout, input, cwd, env)` and `minimal.api.ProcessResult` (a program run with the sandbox applied; the command wrapper now also rewrites these calls), `ctx.ui.set_terminal_title(text)` (with `Frontend.terminal_write`) and the guarantees that `register_tool` works after `register` returned and that a `before_request` `messages` is a view for one request. An extension using the new names, or relying on those guarantees, declares `__api__ = "2.6"`.
+
+API 2.7 added `stream_hook(on_text, name)`: a provider calls `stream_hook(on_text, "thinking")(chunk)` with the model's reasoning and `stream_hook(on_text, "tool_input")(call_id, name, chunk)` with the JSON of a tool call as the model writes it (first with an empty chunk), and the terminal UI shows both live. With a plain function as `on_text` they do nothing. A provider using it declares `__api__ = "2.7"`.
 
 Every extension declares the API it is written for with `__api__` (see [Metadata](#metadata)). The loader refuses one that declares nothing or another major version, before running any of its code, and says why; the marketplace installs the newest version of it written for this API, and lists it without installing if there is none. Importing a name `minimal.api` no longer has fails with the version that removed it and what to use instead (`minimal.api.REMOVED`), not a bare `cannot import name`.
 

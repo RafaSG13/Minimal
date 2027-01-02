@@ -1,5 +1,5 @@
 AGENT_STATUSES = ('running', 'done', 'interrupted', 'error', 'max_turns')
-API_VERSION = '2.6'
+API_VERSION = '2.7'
 AfterResponseEvent class(dict)
 AfterResponseEvent.ctx: Any
 AfterResponseEvent.reply: Reply
@@ -392,6 +392,7 @@ logo_content def(spec: 'LogoSpec') -> 'Content'
 normalize_key def(key: 'Any', what: 'str' = 'key') -> 'str'
 openai_compatible def(name: 'str', base_url: 'str', default_model: 'str', *, key_env: 'str | None' = None, description: 'str' = '', context_windows: 'Mapping[str, int] | None' = None) -> 'ProviderSpec'
 result_text def(content: 'Any') -> 'str'
+stream_hook def(on_text: 'TextCallback | None', name: 'str') -> 'Callable[..., Any]'
 styled_line def(value: 'Any') -> 'StyledLine'
 styled_lines def(value: 'Any') -> 'list[StyledLine] | None'
 theme module minimal.glyphs

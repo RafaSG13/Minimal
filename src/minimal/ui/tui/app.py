@@ -24,6 +24,7 @@ turn (a message is queued, a command refused), and it owns history, ``@file`` me
 from __future__ import annotations
 
 import asyncio
+import itertools
 import sys
 import threading
 import time
@@ -47,17 +48,19 @@ from minimal import config
 from minimal.core.app import ExitRepl
 from minimal.core.host import Host, HostStatus
 from minimal.core.layout import Layout, Placed
-from minimal.core.mentions import DEFAULT_MAX_CHARS, expand_mentions, split_attachments
+from minimal.core.mentions import Expansion, split_attachments
 from minimal.extensions.registry import KEY_ACTIONS, KeybindingSpec, StyledLine, ThemeInfo, styled_line, styled_lines
+from minimal.providers.base import image_summary
 from minimal.ui.tui import theme
 from minimal.ui.tui.composer import Composer, ComposerPanel, QueuedView, ui_setting
 from minimal.ui.tui.frontend import TuiFrontend, theme_command
 from minimal.ui.tui.markdown import RenderedFence, TranscriptMarkdown
 from minimal.ui.tui.notify import DEFAULT_AFTER, sequence, waiting_sequence
 from minimal.ui.tui.palette import SlashCommands, needs_args
-from minimal.ui.tui.widgets import PREVIEW_LINES, Header, PanelView, Section, ToolBlock, to_content
+from minimal.ui.tui.widgets import PREVIEW_LINES, Header, PanelView, Section, ThinkingBlock, ToolBlock, ToolDraft, to_content
 
 REPLAY_LIMIT = 200
+"""Most messages of a resumed session drawn in the transcript."""
 
 TEXT_INTERVAL = 0.05
 """Shortest time in seconds between two redraws of the reply being streamed."""
@@ -68,7 +71,6 @@ TEXT_MAX_INTERVAL = 1.0
 TEXT_IDLE_RATIO = 4
 """Drawing a chunk costs time proportional to the Markdown block it extends (a code fence is highlighted again whole),
 so the next redraw waits this many times what the last one took: streaming never takes over the UI thread."""
-"""Most messages of a resumed session drawn in the transcript."""
 
 PLACEHOLDER = "Message, or / for commands"
 """The prompt's hint (``ui.placeholder`` replaces it)."""
@@ -160,6 +162,7 @@ class MinimalTui(TextualApp):
     .tool.-pending { background: $tool-pending-bg; }
     .tool.-success { background: $tool-success-bg; }
     .tool.-error { background: $tool-error-bg; }
+    .thinking { padding: 0 1; margin-top: 1; }
     .output { color: $foreground 80%; padding: 0 1; margin-top: 1; }
     .error { color: $error; background: $tool-error-bg; padding: 0 2; margin-top: 1; }
     .-marked { border-left: thick $accent; }
@@ -184,7 +187,7 @@ class MinimalTui(TextualApp):
     MinimalTui.-compact .user { padding: 0 2; margin-top: 0; }
     MinimalTui.-compact Markdown.assistant { margin-top: 0; }
     MinimalTui.-compact .tool { padding: 0 2; margin-top: 0; }
-    MinimalTui.-compact .output, MinimalTui.-compact .error { margin-top: 0; }
+    MinimalTui.-compact .thinking, MinimalTui.-compact .output, MinimalTui.-compact .error { margin-top: 0; }
     MinimalTui.-compact #working, MinimalTui.-compact #composer { margin-top: 0; }
     """
 
@@ -198,7 +201,11 @@ class MinimalTui(TextualApp):
         self.tool_widgets: dict[str, ToolBlock] = {}  # tool call id → its block (a tool message maps through it)
         self.marks: dict[int, str] = {}  # message index → label (ctx.transcript.mark)
         self.assistant: Markdown | None = None
-        self.text_pending: list[str] = []  # streamed text not drawn yet (queue_text)
+        self.thinking: ThinkingBlock | None = None  # the reasoning being streamed
+        self.tool_drafts: dict[str, ToolDraft] = {}  # tool call id → the block of a call the model is still writing
+        # What was streamed and not drawn yet (queue_stream): (kind, key, chunk), kind "text", "thinking" or "tool" and
+        # key the (id, name) of a tool call.
+        self.text_pending: list[tuple[str, tuple[str, str], str]] = []
         self.text_index = 0  # the index the reply being streamed will have in the session's messages
         self.text_scheduled = False  # a flush_text is on its way: later chunks share it
         self.text_lock = threading.Lock()  # guards the three above
@@ -333,7 +340,18 @@ class MinimalTui(TextualApp):
                 continue
             for block in content:
                 kind = block.get("type")
-                if kind == "text" and message["role"] == "assistant":
+                if kind == "text" and message["role"] == "user":  # with pictures, or sent during the turn
+                    body, attached = split_attachments(block["text"])
+                    user = Static(body, markup=False, classes="user")
+                    self.message_widgets.setdefault(index, user)
+                    widgets.append(user)
+                    if attached:
+                        widgets.append(Static(f"attached {', '.join(attached)}", markup=False, classes="output"))
+                elif kind == "image" and message["role"] == "user":
+                    widgets.append(Static(f"attached {image_summary(block)}", markup=False, classes="output"))
+                elif kind == "thinking" and block.get("thinking", "").strip():
+                    widgets.append(ThinkingBlock(block["thinking"], done=True))
+                elif kind == "text" and message["role"] == "assistant":
                     text = TranscriptMarkdown(block["text"], classes="assistant")
                     self.message_widgets.setdefault(index, text)
                     widgets.append(text)
@@ -408,7 +426,7 @@ class MinimalTui(TextualApp):
     def add_block(self, text: str, kind: str = "output") -> Any:
         """Append a block of ``text`` to the transcript, drawn as command output (``kind`` ``"output"``) or as an
         error (``"error"``); what ``ctx.show`` sends. Returns the mount awaitable."""
-        self.assistant = None  # the model's next text starts a block below this one
+        self.close_stream_blocks()  # the model's next text starts a block below this one
         return self._add(Static(text.rstrip("\n"), markup=False, classes="error" if kind == "error" else "output"))
 
     def defer_block(self, text: str, kind: str) -> bool:
@@ -444,10 +462,15 @@ class MinimalTui(TextualApp):
         self.output_block.update("".join(self.output_buffer).rstrip("\n"))
 
     def queue_text(self, chunk: str) -> None:
+        """Take a chunk of the reply's text (:meth:`queue_stream`)."""
+        self.queue_stream("text", ("", ""), chunk)
+
+    def queue_stream(self, kind: str, key: tuple[str, str], chunk: str) -> None:
         """Take a chunk of the streamed reply, from any thread, without waiting for it to be drawn: the chunks that
-        arrive between two redraws (:meth:`flush_text`) are drawn together."""
+        arrive between two redraws (:meth:`flush_text`) are drawn together. ``kind`` is ``"text"``, ``"thinking"`` or
+        ``"tool"`` (the input of the tool call ``key``: its id and name)."""
         with self.text_lock:
-            self.text_pending.append(chunk)
+            self.text_pending.append((kind, key, chunk))
             self.text_index = len(self.host.messages)  # the reply is appended when it ends
             if self.text_scheduled:
                 return
@@ -466,28 +489,89 @@ class MinimalTui(TextualApp):
         self.set_timer(min(TEXT_MAX_INTERVAL, max(TEXT_INTERVAL, TEXT_IDLE_RATIO * cost)), self.flush_text)
 
     async def drain_text(self) -> bool:
-        """Draw the queued text now; ``False`` if there was none. Whatever goes below the text waits for this first."""
+        """Draw what is queued now; ``False`` if there was nothing. Whatever goes below it waits for this first."""
         async with self.text_drawing:
             with self.text_lock:
-                text, index = "".join(self.text_pending), self.text_index
-                self.text_pending.clear()
-            if not text:
+                pending, index = self.text_pending, self.text_index
+                self.text_pending = []
+            if not pending:
                 return False
-            # Mount first: Markdown resets its source on mount, which would drop an earlier append.
-            if self.assistant is None:
-                self.assistant = TranscriptMarkdown("", classes="assistant")
-                self.message_widgets[index] = self.assistant
-                await self._add(self.assistant)
-            await self.assistant.append(text)
+            for (kind, key), pieces in itertools.groupby(pending, key=lambda p: p[:2]):
+                chunk = "".join(piece[2] for piece in pieces)
+                if kind == "text":
+                    await self._draw_text(chunk, index)
+                elif kind == "thinking":
+                    await self._draw_thinking(chunk)
+                else:
+                    await self._draw_draft(key, chunk)
             self.call_after_refresh(self._follow)
             return True
 
-    def show_tool_call(self, call: dict) -> Any:
+    async def _draw_text(self, text: str, index: int) -> None:
+        # Mount first: Markdown resets its source on mount, which would drop an earlier append.
+        if self.assistant is None:
+            self.close_stream_blocks()
+            self.assistant = TranscriptMarkdown("", classes="assistant")
+            self.message_widgets[index] = self.assistant
+            await self._add(self.assistant)
+        await self.assistant.append(text)
+
+    async def _draw_thinking(self, text: str) -> None:
+        if self.thinking is None:
+            self.close_stream_blocks()
+            self.thinking = ThinkingBlock()
+            await self._add(self.thinking)
+        self.thinking.feed(text)
+
+    async def _draw_draft(self, key: tuple[str, str], chunk: str) -> None:
+        call_id, name = key
+        draft = self.tool_drafts.get(call_id)
+        if draft is None:
+            self.close_stream_blocks()
+            draft = self.tool_drafts[call_id] = ToolDraft(name)
+            await self._add(draft)
+        draft.feed(chunk)
+
+    def close_stream_blocks(self) -> None:
+        """End the text and the reasoning being streamed: what comes next goes in a new block, below."""
         self.assistant = None
+        if self.thinking is not None:
+            self.thinking.finish()
+            self.thinking = None
+
+    def drop_drafts(self) -> None:
+        """Take away the tool calls that were being written and will not run (:meth:`Frontend.request_start`)."""
+        self.close_stream_blocks()
+        for draft in self.tool_drafts.values():
+            draft.remove()
+        self.tool_drafts.clear()
+
+    def show_user(self, line: str, message: Expansion) -> Widget:
+        """Draw a message of the user's and a note of what was attached to it; returns the message's block."""
+        self.close_stream_blocks()
+        user = Static(line, markup=False, classes="user")
+        self._add(user)
+        if notes := message.notes():
+            self._add(Static("\n".join(notes), markup=False, classes="output"))
+        return user
+
+    def show_steered(self, message: Expansion) -> None:
+        """A message sent during the turn reached the model: draw it where it did."""
+        self.show_user(split_attachments(message.text)[0], message)
+        self.refresh_queued()
+
+    def show_tool_call(self, call: dict) -> Any:
+        self.close_stream_blocks()
         block = ToolBlock(call, self.cwd, self._tool_renderer(call), self.preview_lines())
         self.tool_blocks[call["id"]] = block
         self.tool_widgets[call["id"]] = block
-        mounted = self._add(block)
+        draft = self.tool_drafts.pop(call["id"], None)
+        if draft is None:
+            mounted = self._add(block)
+        else:
+            self.call_after_refresh(self._follow)
+            mounted = self.query_one("#transcript", VerticalScroll).mount(block, before=draft)
+            draft.remove()
         self.refresh_live({"kind": "tool_call", "call": call})
         return mounted
 
@@ -499,7 +583,7 @@ class MinimalTui(TextualApp):
         self.refresh_live({"kind": "tool_result", "call": call, "result": result})
 
     def end_turn(self, error: str | None) -> Any:
-        self.assistant = None
+        self.drop_drafts()
         self.tool_blocks.clear()
         if error:
             return self.show_error(f"Error: {error}")
@@ -1056,7 +1140,8 @@ class MinimalTui(TextualApp):
     def submit(self, line: str) -> bool:
         """Send ``line`` as if the user typed it: a ``/command`` or a message to the model.
 
-        While a turn or command runs, a message is queued (it is sent when that ends) and a command is refused.
+        While a turn or command runs, a message is queued (a turn hands it to the model with the next tool results;
+        else it is sent when that ends) and a command is refused.
 
         Returns:
             Whether ``line`` was sent or queued.
@@ -1090,23 +1175,14 @@ class MinimalTui(TextualApp):
             else:
                 self.run_command_worker(line)
             return True
-        expansion = expand_mentions(line, self.cwd, ui_setting(self.host, "mention_max_chars", DEFAULT_MAX_CHARS))
-        user = Static(line, markup=False, classes="user")
-        self.message_widgets[len(self.host.messages)] = user  # the turn appends the message next
-        self._add(user)
-        if expansion.attached or expansion.notices:
-            notes = [
-                f"attached {path} ({chars} characters{', cut' if cut else ''})"
-                for path, chars, cut in expansion.attached
-            ]
-            self._add(Static("\n".join(notes + expansion.notices), markup=False, classes="output"))
-        self.assistant = None
-        self.run_turn_worker(expansion.text)
+        message = self.host.expand(line)
+        self.message_widgets[len(self.host.messages)] = self.show_user(line, message)  # the turn appends it next
+        self.run_turn_worker(message)
         return True
 
     @work(thread=True, exclusive=True, group="agent")
-    def run_turn_worker(self, line: str) -> None:
-        self.host.submit(line)
+    def run_turn_worker(self, message: Expansion) -> None:
+        self.host.submit(message)
         self.call_from_thread(self.after_action)
 
     @work(thread=True, exclusive=True, group="agent")
@@ -1131,7 +1207,7 @@ class MinimalTui(TextualApp):
             transcript.mount(Header(self.host))
             self.replay_history()
             self.shown_session = (status.session_id, status.truncations)
-            self.assistant = None
+            self.close_stream_blocks()
         self.refresh_status()
         for fence in self.query(RenderedFence):  # a reply that left a fence open: draw it closed
             fence.finish()

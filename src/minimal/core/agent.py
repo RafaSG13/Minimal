@@ -20,6 +20,8 @@ If the loop ends with an exception (interruption, provider error) while the call
 kept and every call not finished is answered with an error, so ``messages`` never ends with a ``tool_use`` that
 has no result.
 
+What the user writes while the turn runs does not wait for its end: ``steer`` hands it over with the next results.
+
 Each loop is one agent (see :mod:`minimal.core.agents`): it has an ``agent_id`` and a ``parent_id``, which
 every event it fires carries and which the tool calls and results it hands to ``on_tool`` and
 ``on_tool_result`` carry too (as copies, so the history stays as the provider sent it).
@@ -86,6 +88,42 @@ class MaxTurnsExceeded(RuntimeError):
     """The model was still calling tools after the loop's ``max_turns`` requests."""
 
 
+class StreamSink:
+    """What a provider gets as ``on_text``: a callback for text that carries two more as attributes, ``thinking`` and
+    ``tool_input`` (see :meth:`minimal.providers.base.Provider.stream`).
+
+    Each first calls ``check``, which raises to interrupt the reply, so that works while the model thinks or writes a
+    long tool call too. A callback that is ``None`` shows nothing.
+    """
+
+    def __init__(
+        self,
+        check: Callable[[], Any],
+        on_text: Callable[[str], Any] | None = None,
+        on_thinking: Callable[[str], Any] | None = None,
+        on_tool_input: Callable[[str, str, str], Any] | None = None,
+    ) -> None:
+        self._check = check
+        self._on_text = on_text
+        self._on_thinking = on_thinking
+        self._on_tool_input = on_tool_input
+
+    def __call__(self, chunk: str) -> None:
+        self._check()
+        if self._on_text:
+            self._on_text(chunk)
+
+    def thinking(self, chunk: str) -> None:
+        self._check()
+        if self._on_thinking and chunk:
+            self._on_thinking(chunk)
+
+    def tool_input(self, call_id: str, name: str, chunk: str) -> None:
+        self._check()
+        if self._on_tool_input:
+            self._on_tool_input(call_id, name, chunk)
+
+
 def raise_if_cancelled(cancelled: threading.Event | None) -> None:
     """Raise :class:`TurnInterrupted` if ``cancelled`` is set."""
     if cancelled is not None and cancelled.is_set():
@@ -118,6 +156,10 @@ def run_agent(
     agent_id: str = "main",
     parent_id: str | None = None,
     dynamic_system: Callable[[], str] | None = None,
+    on_thinking: Callable[[str], Any] | None = None,
+    on_tool_input: Callable[[str, str, str], Any] | None = None,
+    on_request: Callable[[], Any] | None = None,
+    steer: Callable[[], list[dict]] | None = None,
 ) -> Reply:
     """Run the model/tool loop until the model answers without calling tools.
 
@@ -158,6 +200,12 @@ def run_agent(
         parent_id: The id of the agent whose tool started this loop; ``None`` for the user's turn.
         dynamic_system: Text added after ``system`` (blank line between) on every request, asked live: the current
             mode's note, which a tool may change in the middle of a turn.
+        on_thinking: Called with each chunk of the model's reasoning, if the provider streams it.
+        on_tool_input: Called with ``(call id, tool name, chunk)`` for the JSON of a tool call's input while the model
+            writes it, if the provider streams it. The call may still never run: the reply can be cut off.
+        on_request: Called before each request, a retry included: what an earlier one left half written is stale.
+        steer: Called when the results of a reply's tool calls are in; the content blocks it returns (what the user
+            wrote meanwhile) go to the model after them, in the same message.
 
     Returns:
         The final reply.
@@ -168,11 +216,7 @@ def run_agent(
         Exception: a failed model request that no ``provider_error`` handler retried.
     """
 
-    def stream_text(chunk: str) -> None:
-        raise_if_cancelled(cancelled)
-        if on_text:
-            on_text(chunk)
-
+    sink = StreamSink(lambda: raise_if_cancelled(cancelled), on_text, on_thinking, on_tool_input)
     who = {"agent_id": agent_id, "parent_id": parent_id}
 
     for _ in range(max_turns):
@@ -191,8 +235,10 @@ def run_agent(
         reply = None
         attempt = 0
         while reply is None:
+            if on_request:
+                on_request()
             try:
-                reply = provider.stream(model=model, on_text=stream_text, **request)
+                reply = provider.stream(model=model, on_text=sink, **request)
             except TurnInterrupted:
                 raise
             except Exception as e:
@@ -234,6 +280,8 @@ def run_agent(
                 for call in calls
             ]
             messages.append({"role": "user", "content": results})
+            if steer:
+                results.extend(steer())
             continue
 
         results = []
@@ -262,6 +310,8 @@ def run_agent(
             messages.append({"role": "user", "content": [*results, *pending]})
             raise
         messages.append({"role": "user", "content": results})
+        if steer:
+            results.extend(steer())
 
     raise MaxTurnsExceeded(f"exceeded the maximum of {max_turns} turns")
 

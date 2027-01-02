@@ -70,7 +70,7 @@ from minimal.extensions.registry import (
     styled_lines,
 )
 from minimal.providers.anthropic import AnthropicProvider
-from minimal.providers.base import IMAGE_TYPES, Provider, ProviderSpec, Reply, Usage, image_block, result_text
+from minimal.providers.base import IMAGE_TYPES, Provider, ProviderSpec, Reply, Usage, image_block, result_text, stream_hook
 from minimal.providers.openai import openai_compatible
 from minimal.tools.process import ProcessResult
 from minimal.tools.search import glob_regex
@@ -92,7 +92,7 @@ __all__ = [
     "SettingsSpec", "ShutdownEvent", "ThemeChangeEvent", "ThemeInfo", "Tool",
     "ToolCallEvent", "ToolResultEvent", "Transcript", "TurnEndEvent", "TurnInterrupted", "TurnStartEvent", "Usage", "UsageTotals",
     "__version__",
-    "glob_regex", "glyphs", "image_block", "logo_content", "normalize_key", "openai_compatible", "result_text", "styled_line", "styled_lines", "theme",
+    "glob_regex", "glyphs", "image_block", "logo_content", "normalize_key", "openai_compatible", "result_text", "stream_hook", "styled_line", "styled_lines", "theme",
 ]  # fmt: skip
 
 _SESSIONS = "ctx.sessions(), ctx.read_session() and ctx.new_session()"

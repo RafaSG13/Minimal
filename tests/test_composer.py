@@ -245,14 +245,14 @@ class QueueTest(ComposerTestBase):
             composer.set_text("two\nlines")
             await pilot.press("enter")
             self.assertEqual(composer.text, "")  # usable while busy
-            self.assertEqual(list(self.core.queued), ["two\nlines"])
+            self.assertEqual(list(self.core.steering), ["two\nlines"])
             self.assertEqual(str(app.query_one("#queued").render()), "queued: two …")
             composer.set_text("/help")
             with mock.patch.object(app, "notify") as notify:
                 await pilot.press("enter")
             self.assertIn("commands wait", notify.call_args.args[0])
             self.assertEqual(composer.text, "/help")  # refused, and kept to edit
-            self.assertEqual(list(self.core.queued), ["two\nlines"])
+            self.assertEqual(list(self.core.steering), ["two\nlines"])
             composer.set_text("")
             self.provider.release.set()
             await self.wait_until(pilot, lambda: len(self.provider.requests) == 2 and not app.busy)

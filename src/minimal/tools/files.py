@@ -82,7 +82,7 @@ IMAGE_MAX_BYTES = 3_750_000
 """Largest image file ``read`` returns as a picture (it is 5 MB once base64-encoded, the limit of the Anthropic API)."""
 
 
-def _image_type(head: bytes) -> str | None:
+def image_type(head: bytes) -> str | None:
     """The media type of a PNG, JPEG, GIF or WebP file from its first bytes; ``None`` for anything else."""
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -140,7 +140,7 @@ def read(input: dict, ctx: Any) -> str | list[dict]:
     stamp = _stamp(path)
     with open(path, "rb") as f:
         head = f.read(BINARY_PROBE)
-        media_type = _image_type(head)
+        media_type = image_type(head)
         if media_type is not None and stamp[1] <= IMAGE_MAX_BYTES:
             f.seek(0)
             picture = f.read(IMAGE_MAX_BYTES + 1)

@@ -346,6 +346,81 @@ class ToolBlock(Static):
         return Content.assemble(text, "\n", body) if body is not None else text
 
 
+class ToolDraft(Static):
+    """A tool call the model is still writing: its name, the file it is about, and how much of it there is. The
+    :class:`ToolBlock` of the call takes its place when it runs."""
+
+    HEAD_CHARS = 2_000
+    """How much of the input is searched for the path."""
+
+    _PATH = re.compile(r'"path"\s*:\s*("(?:[^"\\]|\\.)*")')
+
+    def __init__(self, name: str) -> None:
+        super().__init__(classes="tool -pending")
+        self.tool = name
+        self.path = ""
+        self.chars = 0
+        self.lines = 0
+        self._head = ""
+        self._escape = ""  # a backslash at the end of the last chunk: its letter comes in the next one
+        self.feed("")
+
+    def feed(self, chunk: str) -> None:
+        """Take the next piece of the input's JSON."""
+        text = self._escape + chunk
+        self._escape = "\\" if text.endswith("\\") else ""
+        self.chars += len(chunk)
+        self.lines += text.count("\\n")
+        if not self.path and len(self._head) < self.HEAD_CHARS:
+            self._head += chunk
+            if found := self._PATH.search(self._head):
+                self.path = json.loads(found.group(1), strict=False)
+        size = f"{self.lines} lines" if self.lines else f"{self.chars} characters" if self.chars else ""
+        parts: list[str | tuple[str, str]] = [(theme.RUNNING, "$warning"), " ", (self.tool, "bold")]
+        if self.path:
+            parts += [" ", (self.path, "$secondary")]
+        parts.append((f" … {size}" if size else " …", "$muted"))
+        self.update(Content.assemble(*parts))
+
+
+class ThinkingBlock(Static):
+    """The model's reasoning: its last lines while it arrives, then one line that a click expands and collapses."""
+
+    TAIL_CHARS = 500
+    """How much of the end is shown while it streams."""
+
+    def __init__(self, text: str = "", done: bool = False) -> None:
+        super().__init__(classes="thinking")
+        self.text = text
+        self.done = done
+        self.expanded = False
+        self.update(self._view())
+
+    def feed(self, chunk: str) -> None:
+        self.text += chunk
+        self.update(self._view())
+
+    def finish(self) -> None:
+        """The reasoning is complete: collapse it."""
+        if not self.done:
+            self.done = True
+            self.update(self._view())
+
+    def on_click(self, event: events.Click) -> None:
+        if self.done:
+            self.expanded = not self.expanded
+            self.update(self._view())
+
+    def _view(self) -> Content:
+        text = self.text.strip()
+        if not self.done:
+            tail = text if len(text) <= self.TAIL_CHARS else "…" + text[-self.TAIL_CHARS :].partition(" ")[2]
+            return Content.assemble(("Thinking…", "$muted"), "\n", (tail, "$dim italic"))
+        mark = theme.EXPANDED if self.expanded else theme.COLLAPSED
+        title = Content.assemble((f"{mark} Thinking", "$muted"), (f" · {len(text.split())} words", "$dim"))
+        return Content.assemble(title, "\n", (text, "$dim italic")) if self.expanded else title
+
+
 # --- extension panels ----------------------------------------------------------
 
 

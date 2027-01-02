@@ -10,7 +10,7 @@ from unittest import mock
 import minimal.core.context
 import minimal.extensions.facade
 from minimal import config
-from minimal.core.app import App, build_system_prompt
+from minimal.core.app import EXTENDING_FILE, App, build_system_prompt
 from minimal.core.session import Session
 from minimal.extensions import loader
 from minimal.extensions.registry import PROMPT_SECTIONS, Registry
@@ -40,6 +40,7 @@ class DefaultPromptTest(unittest.TestCase):
     def normalised(self, prompt: str) -> str:
         """``prompt`` with the paths and the date of this machine and run replaced by tokens."""
         for value, token in (
+            (str(EXTENDING_FILE), "<GUIDE>"),
             (str(Path(minimal.extensions.facade.__file__)), "<FACADE>"),
             (str(Path(minimal.core.context.__file__)), "<CONTEXT>"),
             (str(self.tmp / "global"), "<GLOBAL>"),

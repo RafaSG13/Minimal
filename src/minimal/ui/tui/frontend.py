@@ -10,6 +10,7 @@ from textual.content import Content
 from textual.screen import ModalScreen
 
 from minimal.core.app import ConsoleFrontend, console_terminal_write
+from minimal.core.mentions import Expansion
 from minimal.extensions.registry import CommandRun
 from minimal.ui.ext_browse import ExtBrowseResult, ExtBrowseState
 from minimal.ui.tui.ext_screen import ExtensionsScreen
@@ -70,6 +71,18 @@ class TuiFrontend:
 
     def text(self, chunk: str) -> None:
         self.tui.queue_text(chunk)
+
+    def request_start(self) -> None:
+        self._on_ui(self.tui.drop_drafts)
+
+    def thinking(self, chunk: str) -> None:
+        self.tui.queue_stream("thinking", ("", ""), chunk)
+
+    def tool_input(self, call_id: str, name: str, chunk: str) -> None:
+        self.tui.queue_stream("tool", (call_id, name), chunk)
+
+    def steered(self, message: Expansion) -> None:
+        self._on_ui(self.tui.show_steered, message)
 
     def tool_call(self, call: dict) -> None:
         self._on_ui(self.tui.show_tool_call, call)
