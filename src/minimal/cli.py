@@ -162,9 +162,9 @@ def _run(session: Session, opts: argparse.Namespace, headless: Callable[[App], i
     try:
         if headless is not None:
             return headless(app)
-        from minimal.ui.tui.app import run_tui  # imports Textual: only when the UI opens
+        from minimal.ui.launch import run_interface
 
-        run_tui(Host(app))
+        return run_interface(Host(app))
     except KeyboardInterrupt:
         if headless is None:
             raise
@@ -172,7 +172,6 @@ def _run(session: Session, opts: argparse.Namespace, headless: Callable[[App], i
         return 130
     finally:
         app.shutdown()
-    return 0
 
 
 def sign_in_or_out(opts: argparse.Namespace) -> None:

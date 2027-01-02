@@ -55,7 +55,7 @@ from minimal.ui.tui import theme
 from minimal.ui.tui.composer import Composer, ComposerPanel, QueuedView, ui_setting
 from minimal.ui.tui.frontend import TuiFrontend, theme_command
 from minimal.ui.tui.markdown import RenderedFence, TranscriptMarkdown
-from minimal.ui.tui.notify import DEFAULT_AFTER, sequence, waiting_sequence
+from minimal.ui.notify import DEFAULT_AFTER, sequence, waiting_sequence
 from minimal.ui.tui.palette import SlashCommands, needs_args
 from minimal.ui.tui.widgets import PREVIEW_LINES, Header, PanelView, Section, ThinkingBlock, ToolBlock, ToolDraft, to_content
 

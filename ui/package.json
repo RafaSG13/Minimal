@@ -1,0 +1,21 @@
+{
+  "name": "minimal-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "bun test",
+    "build": "bun build --compile --minify src/main.tsx --outfile dist/minimal-ui"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.19",
+    "@opentui/react": "0.9.19",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/react": "19.3.4",
+    "bun": "1.5.0",
+    "typescript": "5.9.3"
+  }
+}

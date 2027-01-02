@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2027-01-01. Covers this repository (`minimal/`, `mnml-agent` on PyPI) and `minimal-marketplace/`.
+Status as of 2027-01-02. Covers this repository (`minimal/`, `mnml-agent` on PyPI) and `minimal-marketplace/`.
 
 How to read it:
 
@@ -14,7 +14,7 @@ How to read it:
 | What | State |
 | --- | --- |
 | PyPI `mnml-agent` | **1.1.1** (2027-01-01), extension API 2.6 |
-| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7 |
+| `minimal` `main` | 1.1.1. Next: 1.2.0 (§6), API 2.7; then fixes only. 2.0 is built on `v2` |
 | `minimal-marketplace` `main` | 69 items: `extensions/` 28, `tools/` 12, `widgets/` 11, `themes/` 18 (mkt#67). Own test harness (`tests/`, `scripts/check_items.py`); the Check workflow runs `ext check`, the gate and the tests against minimal `main` |
 | Install | `uv tool install mnml-agent`, or `brew install rafasg13/tap/minimal` (Anthropic provider only) |
 | CI | One ubuntu/Python 3.12 job per PR and push to `main`; ubuntu+macOS × 3.13 on tags, daily and on demand |
@@ -241,7 +241,32 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 
 **E7, mode changes without losing the cache: not built.** The mode's note is only half of it. A mode also hides tools, and the tool list comes before everything else in the cached prompt, so moving the note alone changes nothing. It needs both: offer every tool in every mode (a blocked one answers with an error) and put the note in the conversation. The cost is a model in `plan` that sees tools it may not use. On the newest Claude models a mode change also drops the earlier reasoning, which makes it worth more than before. Decision pending (§7).
 
-### Then: 1.3.0 — Automation and structure (proposed)
+### 2.0.0 — A new terminal interface (in progress, branch `v2` of both repositories)
+
+Textual is replaced by a separate program written with React on [OpenTUI](https://opentui.com), so that extensions can draw real components. Decided 2027-01-02: a clean cut. `main` stays on 1.x and takes fixes only; 2.0 has one interface, and it is the new one.
+
+Rules that do not change:
+
+- **Python decides, the interface draws.** Turns, permissions, sessions, commands, completion and extension state stay in Python. The interface is a child process with no logic of its own.
+- **Bare by default.** The first screen is the conversation, the prompt and the status line, in black and white. Panels and colour come from extensions and themes.
+- **One Python file is still an extension.** `ui.tsx` is optional, for what the Python components cannot draw.
+- **It extends itself.** The model can write either kind and see it after a reload, without a restart.
+
+| Step | What | Done when |
+| --- | --- | --- |
+| H1 | Protocol: `ui/protocol.py`, one definition, TypeScript types generated from it | `tests/test_protocol.py` fails when the generated file is stale |
+| H2 | `ui/bridge.py`: the core served over the protocol; `ui/launch.py` starts the interface and shares the terminal with it | tests drive it with a fake interface |
+| H3 | `ui/`: transcript, composer, dialogs, status line, panels, themes, logo | the real core and the real interface in a terminal |
+| H4 | API 3.0: components described from Python (`table`, `progress`, `button`, `chart`, …); removed: `register_widget`, `register_css`, `ctx.ui.screen`, `logo_content`, `ui.css` | golden surface; `REMOVED` says what to use instead |
+| H5 | `ui.tsx` in an extension folder: loaded, reloaded, and covered by the `/trust` digest and the install scan | a change to a trusted `.tsx` asks again |
+| H6 | Textual removed | no import, no dependency |
+| H7 | Marketplace: `agent_monitor`, `logo`, `transcript_minimap`, `style_pack` rewritten; the other 65 items checked on 2.0; TypeScript checked in CI | the marketplace's tests against `v2` |
+| H8 | `mnml-agent-ui`: one wheel per platform with the compiled interface; Homebrew formula | installs on macOS and Linux without Bun or Node |
+| H9 | Docs, `core/extending.md`, `creator`, demos | |
+
+Risks: the compiled interface weighs about 150 MB (73 MB compressed), and PyPI allows 10 GB per project, hence its own package, published only when it changes. OpenTUI is at 0.9: its version is pinned. `/trust` hashes only `*.py` today, so H5 comes before any `.tsx` is loaded.
+
+### After 2.0 — Automation and structure (proposed, was 1.3.0)
 
 | Step | What | Size | Depends on |
 | --- | --- | --- | --- |

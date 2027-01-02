@@ -4,3 +4,5 @@ dist/
 ._*
 .DS_Store
 .coverage
+ui/node_modules/
+ui/dist/
