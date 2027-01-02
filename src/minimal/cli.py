@@ -1,13 +1,14 @@
 """Command-line entry point: parse options, build the :class:`~minimal.core.app.App`
-and open the terminal UI. A turn can only be started from inside the UI: there is no
-one-shot mode that runs the agent from the shell command line.
+and open the terminal UI, or run one prompt without it (``-p``, :mod:`minimal.ui.headless`).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from minimal import __version__, config
@@ -21,11 +22,17 @@ from minimal.providers import login_provider, register_builtin_providers
 from minimal.tools.builtin import register_builtin_tools
 from minimal.ui import setup
 from minimal.ui.commands import register_builtin_commands
+from minimal.ui.headless import piped_input, run_headless
 
 HELP = """minimal — minimal, extensible coding-agent harness
 
 Usage:
   minimal [options]            the terminal UI (runs setup first if no provider is chosen yet)
+  minimal -p <prompt> [--output json] [options]
+                               run one prompt without the interface and print the answer; input piped to it is added
+                               to the prompt (git diff | minimal -p "review this"). Nothing can ask you here: a tool
+                               call that would ask is refused unless a rule of permissions.allow covers it
+                               (exit status 1 if the turn fails)
   minimal --setup              choose the default provider, sign in or enter its key, choose the model
   minimal --login [provider]   sign in to a provider that uses a login (a subscription, an account)
   minimal --logout [provider]  forget a provider's login
@@ -44,7 +51,7 @@ Options:
                         (default $MINIMAL_PROVIDER, else the settings' provider)
   -m, --model <name>    model (default $MINIMAL_MODEL, else the settings' model, else the provider's default)
   -e, --ext <path>      load an extension file or folder (repeatable)
-  -y, --yes             do not ask for confirmation for write/edit/bash
+  -y, --yes             do not ask for confirmation for write/edit/bash (not with -p)
   --trust-project       apply this project's extensions and trust-gated settings without /trust
   -h, --help            this help
   -V, --version         the installed version
@@ -88,9 +95,19 @@ def main() -> None:
             sys.exit(1)
         return
 
-    if not setup.can_run():
+    piped = ""
+    if opts.print is not None:
+        try:
+            piped = piped_input()
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            sys.exit(2)
+        if not (opts.print.strip() or piped.strip()):
+            print('minimal -p needs a prompt: minimal -p "…", or text on stdin.', file=sys.stderr)
+            sys.exit(2)
+    elif not setup.can_run():
         print(
-            "minimal needs a terminal: start it there and type your prompt in the interface.",
+            'minimal needs a terminal: start it there, or run one prompt without the interface with minimal -p "…".',
             file=sys.stderr,
         )
         sys.exit(2)
@@ -103,13 +120,21 @@ def main() -> None:
         print(e, file=sys.stderr)
         sys.exit(2)
     try:
-        _run(session, opts)
+        if opts.print is None:
+            status = _run(session, opts)
+        else:
+            answer_to = sys.stdout
+            with contextlib.redirect_stdout(sys.stderr):  # from here on stdout is for the answer alone
+                status = _run(session, opts, lambda app: run_headless(app, opts.print, piped, opts.output or "text", answer_to))
     finally:
         session.unlock()  # App.shutdown has released it, unless minimal stopped before the UI
+    if status:
+        sys.exit(status)
 
 
-def _run(session: Session, opts: argparse.Namespace) -> None:
-    """Build the App on ``session``, start the provider and run the terminal UI until it exits."""
+def _run(session: Session, opts: argparse.Namespace, headless: Callable[[App], int] | None = None) -> int:
+    """Build the App on ``session``, start the provider and run the terminal UI until it exits, or ``headless`` if given;
+    return the exit status."""
     if session.torn_at is not None:
         print(f"warning: {session.id}: {TORN_NOTICE}", file=sys.stderr)
     app = App(
@@ -124,7 +149,7 @@ def _run(session: Session, opts: argparse.Namespace) -> None:
     app.reload_extensions()
     try:
         config.apply_keys()
-        start_provider(app, opts)
+        start_provider(app, opts, interactive=headless is None)
     except KeyboardInterrupt:
         print("\nSetup cancelled.", file=sys.stderr)
         sys.exit(130)
@@ -135,11 +160,19 @@ def _run(session: Session, opts: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
+        if headless is not None:
+            return headless(app)
         from minimal.ui.tui.app import run_tui  # imports Textual: only when the UI opens
 
         run_tui(Host(app))
+    except KeyboardInterrupt:
+        if headless is None:
+            raise
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
     finally:
         app.shutdown()
+    return 0
 
 
 def sign_in_or_out(opts: argparse.Namespace) -> None:
@@ -227,13 +260,14 @@ def ext_cli(args: list[str]) -> None:
     sys.exit(0 if ok else 1)
 
 
-def start_provider(app: App, opts: argparse.Namespace) -> None:
+def start_provider(app: App, opts: argparse.Namespace, interactive: bool = True) -> None:
     """Start the provider: ``--provider``, else ``$MINIMAL_PROVIDER``, else the settings' provider.
 
     Setup runs first with ``--setup``, when no settings file names a provider, or when
     that provider cannot start (for example after ``minimal --logout``).
-    Without a terminal, those cases are errors instead.
+    Without a terminal, or if not ``interactive`` (``-p``), those cases are errors instead.
     """
+    can_ask = interactive and setup.can_run()
     model = opts.model or os.environ.get("MINIMAL_MODEL")
     explicit = opts.provider or os.environ.get("MINIMAL_PROVIDER")
     if explicit and not opts.setup:
@@ -246,10 +280,10 @@ def start_provider(app: App, opts: argparse.Namespace) -> None:
             app.use_provider(saved, model or app.settings.model)
             return
         except ValueError as e:
-            if not setup.can_run():
+            if not can_ask:
                 raise
             print(f"{e}\n", file=sys.stderr)
-    elif not setup.can_run():
+    elif not can_ask:
         raise ValueError(
             "No default provider yet: run `minimal --setup` in a terminal, or pass --provider."
         )
@@ -270,6 +304,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace | None:
     parser.add_argument("-m", "--model")
     parser.add_argument("-e", "--ext", action="append", default=[])
     parser.add_argument("-y", "--yes", action="store_true")
+    parser.add_argument("-p", "--print", nargs="?", const="", default=None, metavar="prompt")
+    parser.add_argument("--output", choices=("text", "json"))
     parser.add_argument("--trust-project", action="store_true")
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("-V", "--version", action="store_true")
@@ -293,6 +329,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace | None:
     if opts.version:
         print(f"minimal {__version__}")
         return None
+    wrong = None
+    if opts.print is None and opts.output is not None:
+        wrong = "--output needs -p"
+    elif opts.print is not None and opts.yes:
+        wrong = "-y does not work with -p: say what may run with permissions.allow in the settings"
+    elif opts.print is not None and opts.setup:
+        wrong = "--setup needs the terminal: run it without -p"
+    if wrong:
+        print(wrong, file=sys.stderr)
+        sys.exit(2)
     return opts
 
 

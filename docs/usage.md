@@ -49,14 +49,39 @@ minimal --setup                  # change the default provider, login/key or mod
 minimal --login [provider]       # sign in to a provider that uses a login (e.g. claude, from the marketplace)
 minimal --logout [provider]      # forget that login
 minimal -y                       # skip tool confirmations
+minimal -p "prompt"              # run one prompt without the interface and print the answer
 minimal --trust-project          # apply ./.minimal extensions and trust-gated settings without /trust
 minimal ext check [--install-deps] <path>...   # validate extension files, package folders or a marketplace checkout
 minimal ext install [--project] <name>         # install one marketplace item (a global one shows its scan first)
 ```
 
-If an `AGENTS.md` exists in the current directory, it is added to the system prompt (`prompt.files` in [settings](settings.md) changes which files). minimal needs a terminal, and a turn can only be started from inside its interface: there is no one-shot `minimal -p "prompt"` mode that runs the agent straight from the shell.
+If an `AGENTS.md` exists in the current directory, it is added to the system prompt (`prompt.files` in [settings](settings.md) changes which files). The interface needs a terminal; `minimal -p` does not.
 
-**Interface.** `minimal` always opens the Textual terminal UI (`ui/tui/`). `/setup` and `/login` suspend it and run in the plain terminal.
+### Without the interface
+
+```bash
+minimal -p "Why does tests/test_api.py fail?"
+git diff | minimal -p "Review this diff"             # what is piped goes after the prompt
+minimal -p "List the public functions" --output json | jq -r .result
+minimal -c -p "And the private ones?"                # goes on with the last session of this directory
+```
+
+`-p` runs one turn and prints the answer on stdout when it is complete; the tool calls, warnings and whatever an extension prints go to stderr. `@file` works in the prompt, not in what is piped. The session is saved like any other.
+
+Nobody can approve anything there, so **a tool call that would ask is refused**, and the model is told which rule would allow it. Say what may run with `permissions.allow` in the [settings](settings.md), for example `"bash(git status*)"` or `"write(docs/*)"`. Reading inside the working directory never asks. `-y` is not accepted. A project's own rules and extensions apply only if you trusted the project, or with `--trust-project`. A question from an extension is answered with no.
+
+`--output json` prints one object: `status` (`done` or `error`), `result`, `error`, `denied` (the questions that were refused), `session_id`, `provider`, `model` and `usage`.
+
+| Exit status | Means |
+| --- | --- |
+| `0` | The turn ended; some calls may have been refused |
+| `1` | It failed: the model, the provider, or the limit of requests per turn |
+| `2` | Wrong options, or no prompt |
+| `130` | `Ctrl-C` |
+
+Only a pipe or a file is read as input. If a CI runner leaves an open pipe on stdin, add `</dev/null`, or `-p` waits for it to close.
+
+**Interface.** Without `-p`, `minimal` opens the Textual terminal UI (`ui/tui/`). `/setup` and `/login` suspend it and run in the plain terminal.
 
 **Confirmations.** `write`, `edit`, `bash`, `reload_extensions`, `ext_install` and `ext_publish` ask before running, and so do `read`, `grep` and `glob` for paths outside the working directory, minimal's own source and `~/.minimal/extensions` (a symlink counts where it leads). `-y` skips these questions. `permissions.allow` rules in [settings](settings.md) skip them for matching calls (`bash(git status*)`, `write(src/**)`), and `permissions.deny` rules block matching calls even with `-y`. The terminal UI's dialog also offers "Allow this session" and "Always allow", which add the rule it shows (the narrowest that covers the call) in memory or to the project's `.minimal/settings.local.json` ([details](settings.md#allow-this-session-allow-always)). A `tool_call` handler that raises blocks the call. Session files are private to your user (`~/.minimal/sessions`, mode 0700).
 

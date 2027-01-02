@@ -237,6 +237,7 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 | E4 | A message sent during a turn reaches the model with the next tool results | `LoopTest`, `LiveTranscriptTest` |
 | E5 | Default output limit per model | `AnthropicModelsTest` |
 | E6 | The guide to writing extensions is a file the model reads when it needs it | `tests/test_prompt.py` |
+| F1 | `minimal -p`: one prompt without the interface, deny by default, `--output json`, exit statuses | `tests/test_headless.py` runs the real command |
 
 **E7, mode changes without losing the cache: not built.** The mode's note is only half of it. A mode also hides tools, and the tool list comes before everything else in the cached prompt, so moving the note alone changes nothing. It needs both: offer every tool in every mode (a blocked one answers with an error) and put the note in the conversation. The cost is a model in `plan` that sees tools it may not use. On the newest Claude models a mode change also drops the earlier reasoning, which makes it worth more than before. Decision pending (§7).
 
@@ -244,12 +245,11 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 
 | Step | What | Size | Depends on |
 | --- | --- | --- | --- |
-| F1 | Non-interactive mode: `minimal -p "…"`, `--output json`, exit codes. Deny by default: only `permissions.allow` runs | L | nothing; approved (§7) |
 | F2 | `ctx.spawn_process`: a long-lived process with pipes, wrapper and scrubbed environment; `lsp`, `mcp` and `background` move to it | M | API 2.7 |
 | F3 | `core/app.py` (about 1550 lines) split: turns, permissions, modes, agents, git | M | nothing; no behaviour change |
 | F4 | `ctx.run_agents` and per-agent transcripts, saved next to the session (#26) | L | API 2.7 |
 | F5 | Benchmarks in the repo (streaming, `grep`, start, redraw) with limits checked daily | S | nothing |
-| F6 | Task evaluations: a set of small repositories and prompts, scored, to compare prompts and models | L | F1 |
+| F6 | Task evaluations: a set of small repositories and prompts, scored, to compare prompts and models | L | `minimal -p` (1.2.0) |
 
 ### M6 — Marketplace (proposed)
 
@@ -308,7 +308,7 @@ No releases of its own: each item carries `__version__` and `__api__`. A new ite
 - `xcode`: builds, tests and simulator through `xcodebuild` and `simctl`, with parsed errors.
 - `session_search`: full text over every session; `share`: a session as an HTML page with keys removed.
 - `stats`: cost and tokens per project, model and day.
-- `voice`: dictates the message. `remote`: approve permissions from the phone (waits on F1).
+- `voice`: dictates the message. `remote`: approve permissions from the phone (builds on `minimal -p`).
 - `pair`: a second model that reads each plan or diff and objects before you see it.
 - Providers `bedrock`, `vertex`, `azure`; a `mock` provider that replays a session, for item authors.
 - Import agents, skills and commands written for other harnesses.
@@ -328,7 +328,7 @@ Not built: `notifications` (`ui.notify` covers turn ends and waiting dialogs).
 
 - **Modes and the prompt cache (E7).** Offer every tool in every mode and refuse the blocked ones at call time, or keep hiding them and pay for reading the history again at each mode change.
 - **Context windows.** `providers/windows.py` says 200K for every Claude model; Claude 4.6 and later have 1M. Correcting it makes `compact` start five times later, so requests get larger and cost more. Decide together with a limit in tokens for `compact`.
-- **Non-interactive mode (F1): approved 2027-01-01.** Print mode was removed on purpose (commit `7e0ced1`); it comes back denying by default: what would ask is refused unless `permissions.allow` passes it. Evaluations (F6) and remote approvals wait on it.
+- **Non-interactive mode** denies by default: what would ask is refused unless `permissions.allow` passes it, and `-y` is not accepted. Evaluations (F6) and remote approvals can build on it.
 - **`.minimal/**` and `/trust`.** The core snapshots only `.minimal/extensions`; any feature that executes a file from the repository goes through `data_dir` or `/trust`.
 - **Static audit** (`audit.py`) is name-based and evadable; `/trust` says so. Not a sandbox.
 - **`sandbox` does not cover long-lived servers** started by `lsp` and `mcp`: they need pipes, which `ctx.run_process` does not give.

@@ -4,6 +4,11 @@
 
 ### Added
 
+- `minimal -p "prompt"` runs one prompt without the interface and prints the answer, for scripts and CI. Input piped to
+  it is added to the prompt, and `--output json` prints the result, the error, what was denied, the session id and the
+  usage. Nobody can approve anything there, so a tool call that would ask is refused unless a rule of
+  `permissions.allow` covers it; `-y` is not accepted. Exit status: 0, 1 if the turn failed, 2 for wrong usage, 130
+  for Ctrl-C.
 - The model's reasoning is shown while it arrives and collapses to one line when the answer starts; click it to read it
   again. Claude 5 and later always think; earlier Claude models and the other providers need `reasoning_effort`.
 - A tool call appears while the model is still writing it, with its file and how many lines it has so far, instead of a
