@@ -23,6 +23,7 @@ from minimal.core.agents import AGENT_STATUSES, MAIN_AGENT, AgentInfo, AgentResu
 from minimal.core.context import UI, Context, ContextSettings, Transcript
 from minimal.core.git import GitInfo
 from minimal.core.session import SessionInfo
+from minimal.extensions import components as ui
 from minimal.extensions.facade import (
     AfterResponseEvent,
     AgentEndEvent,
@@ -92,7 +93,7 @@ __all__ = [
     "SettingsSpec", "ShutdownEvent", "ThemeChangeEvent", "ThemeInfo", "Tool",
     "ToolCallEvent", "ToolResultEvent", "Transcript", "TurnEndEvent", "TurnInterrupted", "TurnStartEvent", "Usage", "UsageTotals",
     "__version__",
-    "glob_regex", "glyphs", "image_block", "logo_content", "normalize_key", "openai_compatible", "result_text", "stream_hook", "styled_line", "styled_lines", "theme",
+    "glob_regex", "glyphs", "image_block", "logo_content", "normalize_key", "openai_compatible", "result_text", "stream_hook", "styled_line", "styled_lines", "theme", "ui",
 ]  # fmt: skip
 
 _SESSIONS = "ctx.sessions(), ctx.read_session() and ctx.new_session()"

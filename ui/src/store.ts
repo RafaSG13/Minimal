@@ -8,9 +8,9 @@ import type {
   Draft,
   Header,
   Layout,
+  Node,
   Notice,
   Status,
-  Styled,
   Submitted,
   Theme,
   ToInterface,
@@ -30,7 +30,7 @@ export type State = {
   activity: Activity & { since: number }
   blocks: readonly Block[]
   marks: ReadonlyMap<number, string>
-  panels: Readonly<Record<string, Styled[] | null>>
+  panels: Readonly<Record<string, Node | null>>
   /** Open dialogs; the last one is on top. */
   dialogs: readonly DialogOpen[]
   /** The side pane of the `pick` dialog on top. */
@@ -93,7 +93,7 @@ export class Store {
         this.set({ activity: { ...message, since: Date.now() - message.elapsed * 1000 } })
         break
       case "panel":
-        this.set({ panels: { ...s.panels, [message.name]: message.lines } })
+        this.set({ panels: { ...s.panels, [message.name]: message.content } })
         break
       case "transcript.reset":
         this.where = new Map(message.blocks.map((block, index) => [block.id, index]))

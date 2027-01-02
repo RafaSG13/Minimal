@@ -17,7 +17,7 @@ from minimal.ui import protocol
 TARGET = Path(__file__).resolve().parent.parent / "ui" / "src" / "protocol.gen.ts"
 
 _PLAIN = {str: "string", int: "number", float: "number", bool: "boolean", type(None): "null", Any: "unknown"}
-_UNIONS = ("Block", "ToInterface", "FromInterface")
+_UNIONS = ("Block", "Node", "ToInterface", "FromInterface")
 
 
 def _ts(hint: Any) -> str:
@@ -26,6 +26,9 @@ def _ts(hint: Any) -> str:
         return _PLAIN[hint]
     if typing.is_typeddict(hint):
         return hint.__name__
+    for name in _UNIONS:
+        if hint == getattr(protocol, name):
+            return name
     origin, args = get_origin(hint), get_args(hint)
     if origin is Literal:
         return " | ".join(f'"{value}"' for value in args)

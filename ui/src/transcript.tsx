@@ -186,7 +186,7 @@ function LinesView({ body, limit }: { body: LinesBody; limit: number }) {
   return <>{body.tail ? note : null}<Lines lines={shown} />{body.tail ? null : note}</>
 }
 
-function Source({ body, limit }: { body: CodeBody | DiffBody; limit: number }) {
+export function Source({ body, limit }: { body: CodeBody | DiffBody; limit: number }) {
   const color = useColors()
   const style = useSyntax()
   const filetype = languageOf(body.path)

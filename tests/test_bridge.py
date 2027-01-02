@@ -19,7 +19,7 @@ from minimal import config
 from minimal.core.app import App
 from minimal.core.host import Host
 from minimal.core.session import Session
-from minimal.extensions import loader
+from minimal.extensions import components, loader
 from minimal.extensions.registry import Registry
 from minimal.providers.base import Reply
 from minimal.ui import protocol, view
@@ -345,12 +345,55 @@ class BridgeTest(unittest.TestCase):
         layout = next(m for m in ui.seen if m["type"] == "layout")
         self.assertEqual(["count", "bad"], [p["name"] for p in layout["areas"]["sidebar"]])
         ui.send("submit", text="go")
-        ui.until("panel", name="count", lines=[[["calls ", "muted"], ["1", "bold code"]]])
+        ui.until("panel", name="count", content={"kind": "lines", "lines": [[["calls ", "muted"], ["1", "bold code"]]]})
         ui.idle()
         self.assertEqual([[["drawn", ""]]], next(b for b in ui.blocks() if b["kind"] == "tool")["body"]["lines"])
         errors = [b["text"] for b in ui.blocks() if b["kind"] == "error"]
         self.assertEqual(["[extension] panel bad: division by zero"], errors)  # once, not at every redraw
         self.assertIn([["hello", ""]], [m for m in ui.seen if m["type"] == "status"][-1]["right"])
+
+    def test_components_are_sent_as_a_tree_and_their_functions_run_during_a_turn(self) -> None:
+        self.extension(
+            "from minimal.api import ui\n"
+            "def register(minimal):\n"
+            "    done = []\n"
+            "    def render(ctx):\n"
+            "        return ui.column(\n"
+            "            ui.progress(1, 4, '25%', 'success'), None, [('plain', 'dim')],\n"
+            "            ui.row(ui.button('stop', lambda ctx: done.append('a'), key='a'), ui.button('stop', lambda ctx: done.append('b'), key='b')),\n"
+            "            ui.grid(['x', ('y', '$code')], 2, lambda ctx, index: done.append(index)),\n"
+            "            ui.table([['name', ('3', 'dim')]]), ui.chart([1, 2]), ui.button('boom', lambda ctx: 1 / 0), ' '.join(map(str, done)) or None)\n"
+            "    minimal.register_panel('p', render)\n"
+        )
+        release = threading.Event()
+        ui = self.start(lambda _: [text("x")] if release.wait(WAIT) else [])
+        tree = [m for m in ui.seen if m["type"] == "panel"][-1]["content"]
+        self.assertEqual(["progress", "lines", "row", "grid", "table", "chart", "button"], [c["kind"] for c in tree["children"]])
+        self.assertEqual({"kind": "progress", "value": 0.25, "label": "25%", "style": "success"}, tree["children"][0])
+        self.assertEqual(["a", "b"], [b["action"] for b in tree["children"][2]["children"]])
+        self.assertEqual([[["x", ""]], [["y", "code"]]], tree["children"][3]["cells"])
+        ui.send("submit", text="go")
+        ui.until("submitted", text="go")
+        ui.send("action", panel="p", action="b", value=None)
+        ui.send("action", panel="p", action="grid", value=1)
+        ui.send("action", panel="p", action="boom", value=None)
+        ui.send("action", panel="p", action="gone", value=None)
+        while ui.until("panel", name="p")["content"]["children"][-1].get("lines") != [[["b 1", ""]]]:
+            pass
+        release.set()
+        ui.idle()
+        self.assertIn("[extension] panel p: division by zero", [b["text"] for b in ui.blocks() if b["kind"] == "error"])
+
+    def test_a_component_with_bad_values_says_which(self) -> None:
+        for make, problem in (
+            (lambda: components.progress(float("nan")), "progress: value"),
+            (lambda: components.progress(1, style="blink"), "unknown style"),
+            (lambda: components.button("x", None), "on_click must be callable"),  # type: ignore[arg-type]
+            (lambda: components.grid(["a"], 0), "columns"),
+            (lambda: components.column(3), "expected text"),
+        ):
+            with self.assertRaisesRegex(ValueError, problem):
+                make()
 
     def test_every_question_of_ctx_ui_comes_back_with_its_answer(self) -> None:
         self.extension(
@@ -382,7 +425,7 @@ class BridgeTest(unittest.TestCase):
             "    minimal.register_panel('p', lambda ctx: 'here')\n"
         )
         ui.send("submit", text="/reload")
-        ui.until("panel", name="p", lines=[[["here", ""]]])
+        ui.until("panel", name="p", content={"kind": "lines", "lines": [[["here", ""]]]})
         ui.idle()
         ui.send("submit", text="/theme sea")
         self.assertEqual("#00aaff", ui.until("theme", name="sea")["colors"]["accent"])

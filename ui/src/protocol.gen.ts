@@ -127,11 +127,62 @@ export type Layout = {
   keys: KeyBinding[]
 }
 
+export type LinesNode = {
+  kind: "lines"
+  lines: [string, string][][]
+}
+
+/** A bar filled to `value`, 0 to 1. */
+export type ProgressNode = {
+  kind: "progress"
+  value: number
+  label: string
+  style: string
+}
+
+export type ChartNode = {
+  kind: "chart"
+  values: number[]
+  label: string
+  style: string
+}
+
+export type TableNode = {
+  kind: "table"
+  rows: [string, string][][][]
+  header: boolean
+}
+
+/** A click sends `Action` with `action`. */
+export type ButtonNode = {
+  kind: "button"
+  label: string
+  action: string
+}
+
+/** Short cells in rows of `columns`. A click sends `Action` with the cell's index; `None`: nothing. */
+export type GridNode = {
+  kind: "grid"
+  cells: [string, string][][]
+  columns: number
+  action: string | null
+}
+
+export type MarkdownNode = {
+  kind: "markdown"
+  text: string
+}
+
+export type BoxNode = {
+  kind: "row" | "column"
+  children: Node[]
+}
+
 /** What the panel `name` shows now; `None` hides it. */
 export type Panel = {
   type: "panel"
   name: string
-  lines: [string, string][][] | null
+  content: LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | BoxNode | null
 }
 
 /** The status line: the segments of each side, in order. */
@@ -155,13 +206,13 @@ export type Activity = {
 /** Replace the whole transcript (another session, or a history cut short). */
 export type TranscriptReset = {
   type: "transcript.reset"
-  blocks: (UserBlock | TextBlock | ThinkingBlock | ToolBlock | OutputBlock)[]
+  blocks: Block[]
 }
 
 /** Add `block` at the end, or replace the one with its id. */
 export type BlockPut = {
   type: "block.put"
-  block: UserBlock | TextBlock | ThinkingBlock | ToolBlock | OutputBlock
+  block: Block
 }
 
 /** Add `text` to a text, thinking or output block. */
@@ -335,6 +386,14 @@ export type Key = {
   id: string
 }
 
+/** The user clicked something in the panel `panel`. */
+export type Action = {
+  type: "action"
+  panel: string
+  action: string
+  value: unknown
+}
+
 export type DialogAnswer = {
   type: "dialog.answer"
   id: number
@@ -377,6 +436,18 @@ export type Block =
   | ToolBlock
   | OutputBlock
 
+export type Node =
+  | LinesNode
+  | ProgressNode
+  | ChartNode
+  | TableNode
+  | ButtonNode
+  | GridNode
+  | MarkdownNode
+  | CodeBody
+  | DiffBody
+  | BoxNode
+
 export type ToInterface =
   | Theme
   | Header
@@ -411,6 +482,7 @@ export type FromInterface =
   | DraftChanged
   | Complete
   | Key
+  | Action
   | DialogAnswer
   | DialogHighlight
   | Paste

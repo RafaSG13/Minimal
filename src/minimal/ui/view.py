@@ -6,11 +6,13 @@ import difflib
 import json
 import re
 from pathlib import Path
+from typing import Any, cast
 
 from minimal import glyphs
+from minimal.extensions.components import Click, Component
 from minimal.extensions.registry import CSS_VARIABLES, LogoSpec, StyledLine, style_variable
 from minimal.providers.base import result_text
-from minimal.ui.protocol import CodeBody, DiffBody, LinesBody, Styled
+from minimal.ui.protocol import CodeBody, DiffBody, LinesBody, Node, Styled
 
 MAX_LINES = 500
 """Most lines of a tool call's body that are sent."""
@@ -41,6 +43,37 @@ def wire_style(style: str) -> str:
 def wire_lines(lines: list[StyledLine]) -> list[Styled]:
     """Lines an extension rendered (:func:`~minimal.extensions.registry.styled_lines`), ready to send."""
     return [[(text, wire_style(style)) for text, style in line] for line in lines]
+
+
+def node(component: Component, actions: dict[str, Click]) -> Node:
+    """``component`` as the protocol has it. What its parts call is added to ``actions`` under the name the interface
+    sends back."""
+    kind, props = component.kind, component.props
+    action = None
+    if component.on_event is not None:
+        action = component.key
+        while action in actions:  # two alike: the author gave them no key
+            action += "+"
+        actions[action] = component.on_event
+    drawn: dict[str, Any] = {"kind": kind, **props}
+    if kind in ("row", "column"):
+        drawn["children"] = [node(child, actions) for child in component.children]
+    elif kind == "lines":
+        drawn["lines"] = wire_lines(props["lines"])
+    elif kind == "table":
+        drawn["rows"] = [wire_lines(cells) for cells in props["rows"]]
+    elif kind == "code":
+        return code_body(props["text"], props["path"], props["start"])
+    elif kind == "diff":
+        drawn["numbers"] = True
+    elif kind in ("progress", "chart"):
+        drawn["style"] = wire_style(props["style"])
+    elif kind == "grid":
+        drawn["cells"] = wire_lines(props["cells"])
+        drawn["action"] = action
+    elif kind == "button":
+        drawn["action"] = action
+    return cast(Node, drawn)
 
 
 def _one_line(text: str, limit: int) -> str:

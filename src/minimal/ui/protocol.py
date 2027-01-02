@@ -163,12 +163,70 @@ class Layout(TypedDict):
     keys: list[KeyBinding]
 
 
+class LinesNode(TypedDict):
+    kind: Literal["lines"]
+    lines: list[Styled]
+
+
+class ProgressNode(TypedDict):
+    """A bar filled to ``value``, 0 to 1."""
+
+    kind: Literal["progress"]
+    value: float
+    label: str
+    style: str
+
+
+class ChartNode(TypedDict):
+    kind: Literal["chart"]
+    values: list[float]
+    label: str
+    style: str
+
+
+class TableNode(TypedDict):
+    kind: Literal["table"]
+    rows: list[list[Styled]]
+    header: bool
+
+
+class ButtonNode(TypedDict):
+    """A click sends :class:`Action` with ``action``."""
+
+    kind: Literal["button"]
+    label: str
+    action: str
+
+
+class GridNode(TypedDict):
+    """Short cells in rows of ``columns``. A click sends :class:`Action` with the cell's index; ``None``: nothing."""
+
+    kind: Literal["grid"]
+    cells: list[Styled]
+    columns: int
+    action: str | None
+
+
+class MarkdownNode(TypedDict):
+    kind: Literal["markdown"]
+    text: str
+
+
+class BoxNode(TypedDict):
+    kind: Literal["row", "column"]
+    children: list[Node]
+
+
+Node = LinesNode | ProgressNode | ChartNode | TableNode | ButtonNode | GridNode | MarkdownNode | CodeBody | DiffBody | BoxNode
+"""What a panel is made of."""
+
+
 class Panel(TypedDict):
     """What the panel ``name`` shows now; ``None`` hides it."""
 
     type: Literal["panel"]
     name: str
-    lines: list[Styled] | None
+    content: Node | None
 
 
 class Status(TypedDict):
@@ -430,6 +488,15 @@ class Key(TypedDict):
     id: str
 
 
+class Action(TypedDict):
+    """The user clicked something in the panel ``panel``."""
+
+    type: Literal["action"]
+    panel: str
+    action: str
+    value: Any
+
+
 class DialogAnswer(TypedDict):
     type: Literal["dialog.answer"]
     id: int
@@ -465,5 +532,5 @@ class Quit(TypedDict):
     type: Literal["quit"]
 
 
-FromInterface = Ready | Submit | DraftChanged | Complete | Key | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
+FromInterface = Ready | Submit | DraftChanged | Complete | Key | Action | DialogAnswer | DialogHighlight | Paste | Focus | Suspended | Quit
 """Every message the interface sends."""

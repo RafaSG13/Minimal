@@ -145,6 +145,7 @@ Extension.id property
 Extension.keybinding def(self, key: 'str', *, description: 'str' = '', show: 'bool' = False, name: 'str' = '', terminal: 'bool' = False) -> 'Callable[[Callable[[Any], Any]], Callable[[Any], Any]]'
 Extension.on def(self, event: 'str', handler: 'EventHandler | None' = None)
 Extension.on_dispose def(self, fn: 'Callable[[], Any]') -> 'Callable[[], Any]'
+Extension.panel def(self, name: 'str | None' = None, *, area: 'str' = 'sidebar', live: 'Callable[[Any, dict], Any] | None' = None, interval: 'float' = 0.0, order: 'int' = 0, title: 'str | None' = None, collapsible: 'bool' = False) -> 'Callable[[Callable[[Any], Any]], Callable[[Any], Any]]'
 Extension.path property
 Extension.project_trusted property
 Extension.register_command def(self, name: 'str', run: 'CommandRun', description: 'str' = '', terminal: 'bool' = False, complete: 'CommandComplete | None' = None) -> 'None'
@@ -413,6 +414,20 @@ theme.SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 theme.SUCCESS = '✔'
 theme.UPPER_HALF = '▀'
 theme.WARNING = '⚠'
+ui module minimal.extensions.components
+ui.Component = <class 'minimal.extensions.components.Component'>
+ui.button def(label: 'str', on_click: 'Click', *, key: 'str' = '') -> 'Component'
+ui.chart def(values: 'Iterable[float]', label: 'str' = '', style: 'str' = 'accent') -> 'Component'
+ui.code def(source: 'str', path: 'str' = '', start: 'int' = 1) -> 'Component'
+ui.column def(*children: 'Any') -> 'Component'
+ui.component_of def(value: 'Any') -> 'Component | None'
+ui.diff def(unified: 'str', path: 'str' = '') -> 'Component'
+ui.grid def(cells: 'Iterable[Any]', columns: 'int', on_click: 'Click | None' = None, *, key: 'str' = 'grid') -> 'Component'
+ui.markdown def(source: 'str') -> 'Component'
+ui.progress def(value: 'float', total: 'float' = 1.0, label: 'str' = '', style: 'str' = 'accent') -> 'Component'
+ui.row def(*children: 'Any') -> 'Component'
+ui.table def(rows: 'Iterable[Sequence[Any]]', header: 'bool' = False) -> 'Component'
+ui.text def(value: 'Any') -> 'Component'
 REMOVED BUILTIN_COMMANDS 1.0
 REMOVED ID_RE 1.0
 REMOVED Registry 1.0

@@ -35,6 +35,7 @@ from minimal.core.host import Host, HostStatus
 from minimal.core.layout import Placed
 from minimal.core.mentions import Expansion, split_attachments
 from minimal.extensions import palette
+from minimal.extensions.components import Click, component_of
 from minimal.extensions.registry import KeybindingSpec, PanelSpec, StyledLine, styled_line, styled_lines
 from minimal.providers.base import image_summary
 from minimal.ui import completion, protocol, view
@@ -176,7 +177,8 @@ class _PanelView:
     def __init__(self, spec: PanelSpec) -> None:
         self.spec = spec
         self.failed = False
-        self.sent: list[protocol.Styled] | None = None
+        self.sent: protocol.Node | None = None
+        self.actions: dict[str, Click] = {}  # what the buttons of the last drawing call
 
 
 def _short_path(path: str) -> str:
@@ -213,6 +215,7 @@ class Bridge:
         self._dialogs: dict[int, tuple[threading.Event, list[Any]]] = {}  # open ones: id -> (answered, [the answer])
         self._previews: dict[int, tuple[Callable[[str], str] | None, Callable[[str], Any] | None]] = {}
         self._completion_wanted = 0
+        self._actions: queue.SimpleQueue[tuple[str, Callable[[], Any]]] = queue.SimpleQueue()
         self._completions: queue.SimpleQueue[dict] = queue.SimpleQueue()
         # The transcript as the interface has it. Workers and the main thread both write to it.
         self._transcript = threading.RLock()
@@ -241,6 +244,7 @@ class Bridge:
             complete=lambda args, ctx: [n for n in self.themes()[0] if n.startswith(args)],
         )
         threading.Thread(target=self._complete_loop, name="minimal-complete", daemon=True).start()
+        threading.Thread(target=self._action_loop, name="minimal-action", daemon=True).start()
         with self._printing_to_transcript():
             try:
                 while not self.quitting and (item := self.channel.next()) is not None:
@@ -327,6 +331,22 @@ class Bridge:
                 self._start(lambda: self.notify(f"Mode: {self.host.cycle_mode() or 'none'}", "info"), turn=False)
         elif name in self._keys:
             self._run_key(self._keys[name])
+
+    def _on_action(self, message: dict) -> None:
+        panel = self._panels.get(message["panel"])
+        run = panel.actions.get(message["action"]) if panel is not None else None
+        if run is not None:  # else it was redrawn without it meanwhile
+            self._actions.put((message["panel"], partial(run, self.host.ctx, *([] if message["value"] is None else [message["value"]]))))
+
+    def _action_loop(self) -> None:
+        """Run what buttons call, one at a time; a turn may be running."""
+        while True:
+            name, run = self._actions.get()
+            try:
+                run()
+            except Exception as e:
+                self._put_text("error", f"[extension] panel {name}: {e}")
+            self.invalidate()
 
     def _on_dialog_answer(self, message: dict) -> None:
         if (dialog := self._dialogs.get(message["id"])) is not None and not dialog[0].is_set():
@@ -631,18 +651,20 @@ class Bridge:
         if panel.failed:
             return
         try:
-            lines = styled_lines(panel.spec.render(self.host.ctx))
+            component = component_of(panel.spec.render(self.host.ctx))
+            actions: dict[str, Click] = {}
+            drawn = view.node(component, actions) if component is not None else None
         except Exception as e:
             self._fail(panel, e)
             return
-        drawn = view.wire_lines(lines) if lines else None
+        panel.actions = actions
         if drawn != panel.sent:
             panel.sent = drawn
-            self.channel.send({"type": "panel", "name": panel.spec.name, "lines": drawn})
+            self.channel.send({"type": "panel", "name": panel.spec.name, "content": drawn})
 
     def _fail(self, panel: _PanelView, error: Exception) -> None:
         panel.failed = True
-        self.channel.send({"type": "panel", "name": panel.spec.name, "lines": None})
+        self.channel.send({"type": "panel", "name": panel.spec.name, "content": None})
         self._report(f"panel:{panel.spec.name}", f"[extension] panel {panel.spec.name}: {error}")
 
     def _draw_status(self) -> None:

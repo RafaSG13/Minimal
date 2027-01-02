@@ -673,6 +673,28 @@ class Extension:
 
         return decorate
 
+    def panel(
+        self,
+        name: str | None = None,
+        *,
+        area: str = "sidebar",
+        live: Callable[[Any, dict], Any] | None = None,
+        interval: float = 0.0,
+        order: int = 0,
+        title: str | None = None,
+        collapsible: bool = False,
+    ) -> Callable[[Callable[[Any], Any]], Callable[[Any], Any]]:
+        """Decorator registering ``fn(ctx)`` as a panel: the name defaults to the function's. ``fn`` returns styled text or
+        a component of :mod:`minimal.api.ui`; the rest is as in :meth:`register_panel`. API 3.0."""
+
+        def decorate(fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
+            self.register_panel(
+                name or fn.__name__, fn, area, live, interval, order=order, title=title, collapsible=collapsible
+            )
+            return fn
+
+        return decorate
+
     def keybinding(
         self, key: str, *, description: str = "", show: bool = False, name: str = "", terminal: bool = False
     ) -> Callable[[Callable[[Any], Any]], Callable[[Any], Any]]:
