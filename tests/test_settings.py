@@ -2,6 +2,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -193,6 +195,20 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("marketplaces  team=https://example.com/m.git  (global)", shown)
         self.assertIn("marketplaces  https://example.com/plain.git  (global)", shown)
         self.assertNotIn("{'name'", shown)
+
+
+class HomeTest(unittest.TestCase):
+    def test_minimal_home_moves_everything_of_the_user(self):
+        code = (
+            "from minimal import config\n"
+            "from minimal.core import session\n"
+            "from minimal.extensions import loader, marketplace\n"
+            "print(*(p.is_relative_to('/elsewhere') for p in (config.SETTINGS_FILE, config.KEYS_FILE, config.TRUST_FILE,"
+            " session.SESSIONS_DIR, loader.GLOBAL_EXTENSIONS_DIR, marketplace.CACHE_ROOT)))"
+        )
+        env = {**os.environ, "MINIMAL_HOME": "/elsewhere"}
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(["True"] * 6, out.split())
 
 
 if __name__ == "__main__":

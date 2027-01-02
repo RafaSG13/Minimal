@@ -33,6 +33,7 @@
   puts in a panel or a view. `/reload` loads a changed one without a restart, and `/trust` and the scan before a global
   install cover `.ts` and `.tsx` files.
 - `ctx.ui.view(render, title)` fills the screen with a panel's content until Esc.
+- `MINIMAL_HOME` names the folder to use instead of `~/.minimal`, to keep two versions of minimal apart.
 - The panel area `header`, at the start of the conversation in the place of the logo.
 - `minimal -p "prompt"` runs one prompt without the interface and prints the answer, for scripts and CI. Input piped to
   it is added to the prompt, and `--output json` prints the result, the error, what was denied, the session id and the

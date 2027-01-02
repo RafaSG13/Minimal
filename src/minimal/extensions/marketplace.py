@@ -69,7 +69,7 @@ from minimal.extensions.metadata import DEPENDENCY_RE, api_problem, read_metadat
 from minimal.extensions.registry import Registry
 
 DEFAULT_URL = "https://github.com/RafaSG13/minimal-marketplace.git"
-CACHE_ROOT = Path.home() / ".minimal" / "marketplace"
+CACHE_ROOT = config.HOME_DIR / "marketplace"
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9_]*")
 """Valid extension names (always ``fullmatch``): no path separators, no leading ``_``."""
 MARKETPLACE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")

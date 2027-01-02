@@ -30,7 +30,7 @@ from pathlib import Path
 
 from minimal import config
 
-SESSIONS_DIR = Path.home() / ".minimal" / "sessions"
+SESSIONS_DIR = config.HOME_DIR / "sessions"
 """Folder holding session files. Read at call time, so tests can patch it."""
 
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")

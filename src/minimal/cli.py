@@ -73,6 +73,7 @@ Environment:
   MINIMAL_MARKETPLACE           git URL or path of the extension marketplace used by the
                                 model's tools and listed first by /ext
                                 (default https://github.com/RafaSG13/minimal-marketplace.git)
+  MINIMAL_HOME                  folder to use instead of ~/.minimal
 
 Extensions: ~/.minimal/extensions/ and ./.minimal/extensions/ in a project."""
 

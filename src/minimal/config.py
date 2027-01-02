@@ -37,7 +37,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-HOME_DIR = Path.home() / ".minimal"
+HOME_DIR = Path(os.environ.get("MINIMAL_HOME") or Path.home() / ".minimal").expanduser().absolute()
+"""Where minimal keeps everything of the user: ``$MINIMAL_HOME``, else ``~/.minimal``."""
+
 SETTINGS_FILE = HOME_DIR / "settings.json"
 KEYS_FILE = HOME_DIR / "keys.json"
 TRUST_FILE = HOME_DIR / "trusted.json"

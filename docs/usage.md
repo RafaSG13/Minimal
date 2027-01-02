@@ -175,6 +175,7 @@ With `ui.notify` set to `bell` or `osc9`, a turn that took longer than `ui.notif
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Key for `--provider openai`, and the server it talks to (default: OpenAI)                 |
 | `MINIMAL_PROVIDER`, `MINIMAL_MODEL` | Default provider and model                                                                |
 | `MINIMAL_MARKETPLACE`             | Git URL or local path of a marketplace used by the model's tools and listed first by `/ext` |
+| `MINIMAL_HOME`                    | Folder to use instead of `~/.minimal`: settings, keys, extensions and sessions of its own, to try another version |
 | `MINIMAL_UI`                      | Path of another program to run as the terminal UI                                           |
 
 ## Self-extension and hot reload

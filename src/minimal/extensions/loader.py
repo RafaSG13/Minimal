@@ -45,7 +45,7 @@ from minimal.extensions.facade import Extension
 from minimal.extensions.metadata import Metadata, SourceSyntaxError, check_api, read_metadata
 from minimal.extensions.registry import Registry
 
-GLOBAL_EXTENSIONS_DIR = Path.home() / ".minimal" / "extensions"
+GLOBAL_EXTENSIONS_DIR = config.HOME_DIR / "extensions"
 """The global extensions, loaded in every project (:func:`global_extensions_dir`)."""
 
 CATEGORIES = ("extensions", "themes", "tools", "widgets")
